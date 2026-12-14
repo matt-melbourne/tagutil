@@ -1,0 +1,27 @@
+# Files that `tagutil clean` should remove. One pattern per line.
+#
+#   *  any characters      ?  one character      [abc]  one of a, b, c
+#
+# Patterns match the file NAME only (no folders), ignoring case, so
+# "thumbs.db" also matches "Thumbs.db". FLAC and MP3 files are always
+# protected, whatever is listed here, and so is anything in your --protect
+# file: protect always wins over these patterns.
+#
+# Try it first (dry run, only logs what would go):
+#   tagutil clean /music --patterns examples/clean-patterns.txt
+# Then delete for real:
+#   tagutil clean /music --patterns examples/clean-patterns.txt --delete
+
+# Windows
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# macOS
+.DS_Store
+._*
+.AppleDouble
+.localized
+
+# Other indexing / thumbnail files
+.directory

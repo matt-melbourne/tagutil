@@ -1,0 +1,391 @@
+# Tag Utility — Specification
+
+Status: DRAFT. Sections marked **TBD** still need decisions from the project owner.
+
+## 1. Purpose
+
+A batch editor for metadata tags in music files (primarily FLAC and MP3). It applies user-defined rules to change tags across many files at once, and generates a catalogue of all albums in a music library. It is not a GUI application.
+
+## 2. Scope
+
+### In scope
+- Reading and writing tags in FLAC and MP3 files.
+- Rule-driven batch modification of tags, with rules in MinimServer's tag update file format (see section 7).
+- Generating a catalogue of all albums found in the library.
+
+### Out of scope
+- A graphical interface.
+- Audio decoding, transcoding, or audio content editing.
+- Formats other than FLAC and MP3 (may be added later; TBD).
+
+## 3. Definitions
+
+| Term | Meaning |
+|------|---------|
+| Tag | A metadata field in a music file: Vorbis comments in FLAC, ID3 frames in MP3 |
+| Rule | A declarative instruction describing a tag change, applied to files that match it |
+| Album | A unique combination of the ALBUM and ALBUMARTIST tag values |
+| Catalogue | The generated listing of all albums in the library (see FR-10) |
+
+## 4. Users and Interface
+
+- Form: Python script, run from the command line. Batch operation, no GUI.
+- Language: Python 3.9 or later (confirmed by owner).
+- Tag library: `mutagen` (confirmed by owner), for both FLAC and MP3.
+- Target platforms: TBD (Linux confirmed as the development environment).
+
+## 5. Functional Requirements
+
+| ID | Requirement | Acceptance criterion |
+|----|-------------|----------------------|
+| FR-1 | Recursively traverse one or more directories given on the command line, finding FLAC and MP3 files and applying rule changes to those that need them | Given a directory tree, all `.flac` and `.mp3` files are found; other files are ignored; only files whose tags differ after the rules are applied are modified |
+| FR-12 | Never follow symbolic links | Symlinked directories are not entered, and symlinked files are not read or modified. Every skipped symlink is recorded in the log, with its path |
+| FR-2 | Read tags from FLAC and MP3 files into a common internal representation | The same logical tag (e.g. Album Artist) is read identically from both formats |
+| FR-3 | Write modified tags back to the file in the correct native format | After a write, re-reading the file returns the new values; audio data is unchanged |
+| FR-4 | Load rules from a rules file | Invalid rules are reported with file and line and nothing is modified |
+| FR-5 | Apply rules to the matching files | Only files matching a rule's conditions are changed |
+| FR-13 | Tag update and catalogue generation are separate modes | A run either updates tags or generates a catalogue, never both; catalogue mode modifies no files and needs no rules file |
+| FR-14 | `--preserve-mtime` option | Without it, a modified file's modification time is updated; with it, the original modification time is restored after the write |
+| FR-6 | Dry-run option (`--dry-run`) that reports intended changes without writing | In dry-run, no file or backup is created or modified, and a log file lists every file that would change and how (tag, old value, new value) |
+| FR-7 | Report a summary of changes made | Output lists files changed, tags changed (old and new values), and any errors |
+| FR-11 | Backup option (`--backup`, with `--backup-mode full\|tags`), usable only without `--dry-run` | Before a file is modified, a backup is kept (a full copy, or a tags-only record); only files that will change are backed up. Combining `--backup` with `--dry-run` is rejected with an error |
+| FR-8 | Continue past per-file errors | An unreadable or read-only file is reported and the rest of the batch completes |
+| FR-9 | Support multi-valued tags | Multiple values for one tag (e.g. several artists or genres) are preserved or set correctly in FLAC and ID3v2.4; rules act only on matching values (section 7) |
+| FR-15 | Never change a file's ID3 version | An ID3v2.3 file stays v2.3 after a write; if a rule would give a tag several values in a v2.3 file, that file is left unmodified and logged as an error |
+| FR-16 | `extract` mode lists the distinct values of one or more tags, with the number of files carrying each | `tagutil extract DIR --tags genre,date` gives one row per tag and distinct value with a count; modifies no files |
+| FR-17 | `clean` mode removes non-audio files (thumbnails, index files) whose names match a patterns file | Dry run by default: matching files are only logged. With `--delete` they are deleted. FLAC and MP3 files, symlinks, directories and the run log are never deleted |
+| FR-10 | Generate a catalogue of all albums, with a configurable output and a user-specified tag list | Each album (ALBUM and ALBUMARTIST pair) appears once with the tags in the list; tags that do not exist for an album are ignored for that album |
+
+## 6. Album Catalogue
+
+The catalogue output is configurable.
+
+- Album identity: one entry per unique ALBUM and ALBUMARTIST pair.
+- Tag list: the user specifies which tags to include for each album as a list of tag names (option name TBD, e.g. `--catalogue-tags`). Tag names are used exactly as they appear in the files, as for rules.
+  - A tag in the list that does not exist for an album is ignored for that album: it is left out of that album's entry and does not cause an error.
+  - If no tag list is given, the default is ALBUM and ALBUMARTIST only.
+- Configuration: command-line options (a config file is not part of the first version).
+- Output format: selectable by the user. First version supports CSV and JSON. Other formats (Markdown, HTML) are possible later.
+- Tags with different values across the tracks of one album: all distinct values are listed (none are dropped). Multi-valued tags are handled the same way. In CSV, several values in one cell are joined with ` | `. In JSON, they are an array. A tag an album does not have is an empty CSV cell and an absent JSON key. If ALBUM or ALBUMARTIST itself has several values on a file, the tuple of values is the album's identity, shown joined with ` | `.
+- Sorting: by ALBUMARTIST, then ALBUM, both alphabetically. Order is not important because the catalogue is searched rather than read, and this default may change later, so the sort is kept in one place in the code. The comparison is case-insensitive, so "abba" and "ABBA" sort together. Albums with a missing ALBUMARTIST are left out of the catalogue, so their sort position does not arise.
+- Grouping: none; the catalogue is a flat list.
+- Files with no ALBUM or ALBUMARTIST: left out of the catalogue and reported in the log as a `missing-album-tags` record.
+- Compilations and multi-disc sets need no special handling. All discs of a multi-disc set share one ALBUM and ALBUMARTIST pair and so merge into one entry. A compilation with a common ALBUMARTIST (e.g. "Various Artists") is one entry however the track artists differ. If the tracks of an album disagree on ALBUMARTIST they appear as separate entries, which helps reveal tagging mistakes.
+- The catalogue is a separate mode from tag modification (see section 8). It reads the tags currently in the files and never modifies them, so it has no dependency on rules.
+
+### Extract mode (FR-16)
+- Output: for each requested tag, each distinct value and the number of files that carry it. A count is always given, so a count of 1 marks a unique value. A value repeated within one file counts once for that file.
+- Values are compared exactly, so "Rock" and "rock" are separate rows (a quick way to find tagging inconsistencies). Sorted by tag in the order given, then value case-insensitively.
+- Text (`--format txt`): one `TAG=value` line per distinct value, so the output can be turned into rules input. `--txt-count` (txt only; a usage error otherwise) appends ` [count]` to each line. Values containing a newline cannot be represented on one line.
+- CSV columns `TAG,VALUE,COUNT`. JSON `{"GENRE": [{"value": "Rock", "count": 2}]}`. Tag names are case-insensitive on the command line, as for the catalogue. A tag found in no file simply has no rows.
+- Files without the tag are not counted. Unreadable files, symlinks and the run log behave as for the catalogue (record `mode: extract`).
+
+### Clean mode (FR-17)
+- Patterns file (required, `--patterns`): one pattern per line, UTF-8. Blank lines and lines starting with `#` are ignored and surrounding whitespace is stripped. Wildcards `*`, `?` and `[seq]` are allowed. An empty file, an unreadable file or a pattern containing `/` stops the run before anything is touched (exit 2, errors reported as `file:line:`).
+- Patterns match the file name only, not the path, and ignore case (so `thumbs.db` matches `Thumbs.db`).
+- Uses the same scanner as the other modes (`scan.iter_files`), so directories are traversed the same way, symlinks are never followed, and overlapping directories are scanned once.
+- Dry run is the default. `--delete` is required to delete. Both write the same log: a `delete` record (path, bytes) for each match (in dry run, one that would be deleted), a `summary` record, and the header's `dry_run` flag says which kind of run it was. The console summary gives counts and the total size, and in a dry run reminds you to add `--delete`.
+- Only regular files are deleted. Directories (including emptied ones) are left alone, and so are symlinks, even one whose name matches (it is logged as `skipped-symlink`).
+- Protected files are never deleted, whatever the patterns say (a `*` pattern is safe). A matching one is logged as `protected` and left alone. `*.flac` and `*.mp3` are always protected. `--protect FILE` adds the patterns in FILE to them (same format and matching as `--patterns`), so the built-in protection cannot be removed by mistake. The full protected list is recorded in the log header. An empty or unreadable protect file stops the run (exit 2). Examples: `examples/clean-patterns.txt` and `examples/clean-protect.txt`.
+- Protection always wins over the delete patterns: there is no way for a more specific delete pattern to override a protect line (decided with the owner, to keep the rules simple). The one exception is for the built-in `*.flac` and `*.mp3` only: a name starting with `._`, the macOS AppleDouble files such as `._01.mp3`, which carry an audio extension but are not audio. `._*` therefore removes them. Patterns added with `--protect` have no exception, so `--protect` with `*.mp3`-like lines keeps `._` files that match them.
+- The run log file itself is never deleted, even if it lies inside a scanned directory and matches a pattern.
+- A file that cannot be deleted is an `error` record and the run continues (exit 1).
+- No backup: deleted files are gone.
+
+## 7. Rules (MinimServer "Tag update" format)
+
+The rules file follows MinimServer's tag update file format (https://minimserver.com/ug-other.html#Tag%20update). The feature is named `tagUpdate` in MinimServer, not `tagValues`. In MinimServer it changes tags only in the server's internal view; this tool applies the same rules to the files on disk. The file is UTF-8.
+
+### Line format
+`<instruction><tag-name>=<tag-value>`. Any line that starts with none of the instruction characters below, including a blank line, ends the current group and is otherwise ignored.
+
+| Instruction | Meaning |
+|-------------|---------|
+| `@` | Match. Starts an update group. Consecutive `@` lines must use the same tag name and act as alternatives (any one matching value triggers the group). The same `@` line may not be repeated elsewhere in the file. |
+| `&` | Filter (optional). Follows an `@` line. A file must match all `&` lines in a section for that section's updates to apply. |
+| `=` | Replace. `=<tag>=<new value>`. Must be the first update in a group or section. The tag name must be the same as in the `@` line(s). |
+| `-` | Remove. `-<tag>=<value>` (group must have a single `@` line, and the value must equal it) or `-<tag>` (any number of `@` lines). Must be the first update in a group or section. |
+| `+` | Add a new tag: `+<tag>=<value>`. May be first in a group or section, or follow `=`, `-` or another `+`. |
+
+### Parsing details (implemented in `tagutil/rules.py`)
+- Tag names in rules are normalised to upper case. Values are exact: no trimming, and everything after the first `=` is the value, so a value may itself contain `=`.
+- Empty values are rejected for `@`, `&`, `=`, `+` and `-TAG=value`.
+- A rules file may start with a UTF-8 byte order mark, and may use CRLF line endings.
+- An `@` line that follows update lines starts a new group, even without a blank line between them.
+- A `&` line after updates is an error in a simple group, because only a group whose first line after the `@` lines is `&` is a filter group.
+- Any tag name that starts with `#` is rejected as an unsupported special tag.
+- Every problem is reported as `file:line: message`, at most one per group, and any problem stops the run before anything is modified (exit code 2).
+
+### Semantics
+- Matching is exact and case-sensitive.
+- A simple group is one or more `@` lines followed by updates, applied to every file matching any `@` line.
+- A filter group has `@` lines followed by filter sections (`&` lines plus updates). Sections are checked in file order, and the first section whose filters all match is applied; the rest are skipped. The MinimServer page implies this but does not say so explicitly. TBD: confirm against MinimServer's behaviour.
+- `=` and `-` can only change or remove the tag named in the `@` line. Changing another tag in the same files needs a separate group.
+- The special tags `#AudioData` and `#AudioChannels` are not supported. A rules file that uses them is rejected at load time with an error giving the file and line number, and nothing is modified (FR-4).
+
+### Order of evaluation (implemented in `tagutil/engine.py`)
+- Every `@` match and `&` filter is checked against the tags as they were read from the file, never against the result of an earlier group. A group therefore cannot match a value that another group produced. With `@A=1 =A=2` followed by `@A=2 =A=3`, a file with A=1 ends with A=2.
+- The updates of all matching groups are then applied, in file order, to a working copy.
+- Re-running the same rules over the result changes nothing.
+- A tag's change is logged as one `change` record with its full list of old and new values.
+
+### Multi-valued tags
+The MinimServer page does not define behaviour when a file has several values for the same tag. This tool's rule: each rule acts only on the value it matches. It never edits "the first value", and it does not treat multiple values as an error.
+- `@` and `&`: match if any one value of the tag equals the rule's value.
+- `=` (replace): the matching value is replaced in place, keeping its position. Other values are untouched. If the new value already exists on that tag, the duplicate is dropped.
+- `-<tag>=<value>`: removes only that value. If it was the last value, the tag is removed.
+- `-<tag>`: removes all values of that tag.
+- `+` (add): appends the value. If the exact value is already present, nothing is done, which keeps re-runs idempotent.
+- Alternative `@` lines: every value matching any of them is processed, then the result is de-duplicated.
+
+### ID3 versions
+- The ID3 version of a file is never changed. In particular, ID3v2.3 files are not upgraded to ID3v2.4.
+- FLAC and ID3v2.4 store multiple values natively. ID3v2.3 has no standard way to do so.
+- If applying the rules to an ID3v2.3 file would leave a tag with more than one value, that file is not modified. An `error` record is written to the log and the run continues (FR-8). ID3v2.3 files where every tag keeps a single value are edited normally, staying v2.3.
+
+### Examples (from MinimServer's documentation)
+```
+@COMPOSER=J. S. Bach
+=COMPOSER=Johann Sebastian Bach
+
+@ARTIST=John Eliot Gardiner, The Monteverdi Choir
+=ARTIST=The Monteverdi Choir
++CONDUCTOR=John Eliot Gardiner
+
+@ALBUM=Greatest Hits
+&ALBUMARTIST=Lenny Kravitz
+=ALBUM=Greatest Hits - Lenny Kravitz
+&ALBUMARTIST=Robbie Williams
+=ALBUM=Greatest Hits - Robbie Williams
+```
+
+### Differences from MinimServer to decide
+- Tag names: rule tag names are the MinimServer tag names, which equal the FLAC (Vorbis comment) names. For MP3 they are translated to ID3 frames using the table in Appendix A (source: https://minimserver.com/ug-library.html#Tag%20mappings). Frames with no table entry (TXXX) map to a tag named after the frame description, upper-cased.
+- MinimServer's `writeTagChanges` (a report of changes) corresponds to FR-7. `writeAllTags` (list of every tag value, used to get exact match values) could be a useful extra command. TBD.
+
+## 8. Inputs and Outputs
+
+- The tool has two independent modes. Exactly one is chosen per run, and neither depends on the other:
+  - **Tag update mode**: applies the rules file to the files. Options: `--rules`, `--dry-run`, `--backup`, `--backup-dir`, `--preserve-mtime`, `--log`.
+  - **Catalogue mode**: generates the album catalogue and modifies no files. Options: tag list, output format, output path (names TBD).
+  - **Extract mode**: lists the distinct values of the tags given in `--tags` (one tag or a comma-separated list) with a count of files per value. Options: `--tags`, `--format csv|json|txt`, `--txt-count`, `--output`. Modifies no files.
+  - **Clean mode**: `tagutil clean <dirs> --patterns FILE [--protect FILE] [--delete]` removes unwanted files such as `Thumbs.db`. Without `--delete` it is a dry run. Modifies no audio file.
+  The mode is selected by subcommand: `tagutil update <dirs> --rules FILE ...` and `tagutil catalogue <dirs> --tags ... --format csv|json --output FILE`. `tagutil extract <dirs> --tags ... --format csv|json --output FILE`. Each subcommand accepts only its own options, so for example `--backup` with `catalogue` is a usage error.
+- Inputs: one or more library directories (traversed recursively, symlinks not followed). A directory that lies inside another given directory, or is given twice, is dropped with a note on the console and in the log header (`overlapping_skipped`), so no file is processed twice. Overlap is judged on resolved paths, by whole path components (`/m/jazz2` is not inside `/m/jazz`), plus mode-specific options above.
+- Outputs: tag update mode produces modified files (unless dry-run), a log and a console summary. Catalogue mode produces the catalogue file.
+- Exit codes: `0` the run completed with no errors. `1` the run completed but some files had errors (unreadable files, ID3v2.3 multi-value refusals, backup failures), all recorded in the log. `2` the run did not start (usage error, invalid rules or tag-map file, backup directory inside a scanned directory).
+- Example invocations: TBD
+
+## 9. Data Safety
+
+Because the tool rewrites user files in bulk, safety needs deciding:
+
+### Backups (`--backup`, FR-11)
+- Not available with `--dry-run`.
+- Requires `--backup-dir <path>`. The backup directory must not be inside any scanned directory, otherwise backups would be picked up as music files on a later run. The tool refuses to start if it is.
+- Only files whose tags will actually be changed are backed up. Files the rules do not change are never copied.
+- Backup type is chosen with `--backup-mode full|tags` (default `full`):
+  - `full`: a complete copy of the original file. Restoring is a plain file copy, and it is the safest option if a write is interrupted.
+  - `tags`: a record of the file's original tags only, stored as a JSON file with the same relative path plus a `.tags.json` suffix. It is much smaller, which matters for a library of more than 1 TB. It is enough to undo a rule change because the audio data is never modified. Restoring needs the tool, so a tag-based restore function (`--restore`) is planned for a later version. Embedded artwork is not included in the record, because the tool never touches artwork.
+- Estimating space: run the same command with `--dry-run` first. Its summary (console and a final `summary` log record) gives the total size of the files that would change, which is the space `full` backups need (tags-only backups are far smaller). Compare it with the free space in the backup location.
+- Disk space: with `full` backups, the backup location needs room for every changed file. Before each copy the tool checks that the backup location has enough free space for that file. If not, the file is not modified, the failure is logged as an error, and the run continues. TBD: whether to also estimate the total needed before starting.
+- Layout: each run creates a subfolder named by timestamp under the backup directory. Inside it the file's original absolute path is mirrored (so two scanned directories can never collide), with the original filename. Runs never overwrite earlier backups.
+- Timing: a file is copied immediately before it is modified, and only if it is actually going to change. Unchanged files are not copied.
+- Failure: if the backup copy fails, the file is not modified, the failure is logged as an error, and the run continues.
+- Retention: the tool never deletes backups.
+- Restore: the first version has no restore function. `full` backups are restored by hand, by copying the files back, and the owner considers this sufficient for now. A tag-based restore function for `tags` backups may be added later. Until it exists, `tags` backups cannot be restored by the tool.
+
+### Change log (every run, FR-7)
+- Location: `--log <path>`. Default: `tagutil-YYYYMMDD-HHMMSS.log` in the current directory. The default never falls inside the music library.
+- Format: JSON Lines, one record per event. The first record is a header stating the run mode (dry-run or real), the rules file and the scanned directories.
+- Record types: `backup` (file path, backup path), `change` (file path, tag, old values, new values, both as lists), `skipped-symlink` (path), `error` (path, message). Dry-run and real runs use the same format. In dry-run, `change` records describe what would change.
+- Console output: a short summary only (counts of files changed, skipped and failed).
+- `catalogue` and `extract` (which modify nothing): the log file is created only if there is something to record (an `error`, `skipped-symlink` or `missing-album-tags` record). A clean run leaves no file, and the console summary says `Log: none (nothing to note)`. `--no-log` (not combinable with `--log`) writes no file at all and instead prints each such record to standard error as `type: path: message`. The directory for `--log` is checked at the start, so an unwritable location still stops the run with exit 2. A directory dropped as overlapping (`overlapping_skipped` in the header) counts as something to record, so it causes a log file, unless `--no-log` is given (the console note still appears). `update` and `clean` always write their log and have no `--no-log`, because the log is their change record and dry-run report.
+
+- File modification times: by default a modified file gets a new modification time, so other applications notice the retag. The `--preserve-mtime` option keeps the original modification time instead. Files that are not modified are never touched.
+- Preserve tags the rules do not touch, including unknown tags: required.
+- Embedded artwork is never read, changed or removed by the tool, in any mode. Rules cannot target artwork (picture frames, FLAC picture blocks), and the catalogue does not include it.
+- Re-runs should be idempotent (applying the same rules twice changes nothing the second time): required.
+
+## 10. Error Handling and Edge Cases
+
+TBD. Cases to cover:
+- Corrupt or unreadable files
+- Read-only files
+- Files with no tags
+- ID3 version differences (see section 7) and text encodings
+- Non-ASCII tag values
+- Very large libraries
+
+## 11. Non-Functional Requirements
+
+- Library size: more than 1 TB, so the tool must scale to a very large number of files.
+  - Files are processed one at a time as the directory tree is traversed. The tool never holds the whole file list or all tags in memory.
+  - Only tag data is read, never the audio data. Unchanged files are not rewritten.
+  - Catalogue mode keeps in memory only the per-album aggregate (the ALBUM and ALBUMARTIST pairs and the listed tags), not per-track data.
+  - A progress indicator (files processed so far) is shown on the console. TBD: format and interval.
+  - TBD: a target throughput (e.g. files per second), to be measured against a real sample.
+- Compatibility: TBD
+- Logging verbosity levels: TBD
+
+## 12. Testing and Acceptance
+
+- Test framework: TBD (pytest suggested)
+- Tests should use small sample FLAC and MP3 fixtures, not the real library. The owner will provide a small sample of real files, which serves as the first fixtures, together with a sample tag update file.
+- Done when: TBD
+
+## 13. Milestones
+
+1. Scan a directory and print tags for FLAC and MP3 files (read-only).
+2. Generate a basic album catalogue.
+3. Apply a single simple rule with dry-run, then with writes.
+4. Rules file format with multiple rules.
+5. MinimServer-derived rule behaviours.
+
+## 14. Open Questions
+
+Needs your input:
+- [ ] Can you provide your current tag update file, to use as test cases?
+- [ ] Any other formats wanted later (e.g. M4A, Ogg, WavPack)?
+
+Mapping details (Appendix A):
+- [ ] What is the exact tag naming for COMM frames with descriptions, so they can be supported later? (Sample files would show it.)
+
+Smaller details:
+- [ ] Names of the catalogue options and the log record type for files missing ALBUM or ALBUMARTIST.
+- [ ] How multiple values are written in the CSV and JSON catalogue outputs.
+- [ ] Are skipped files with no read permission reported as errors (exit code 1)?
+- [ ] Definition of done and the test framework (pytest suggested).
+
+## 15. Decision Log
+
+| Date | Decision | Reason |
+|------|----------|--------|
+| 2026-12-14 | Python command-line script, batch only, no GUI | Owner requirement |
+| 2026-12-14 | FLAC and MP3 are the initial formats | Owner requirement |
+| 2026-12-14 | Rules use MinimServer's tag update file format (`tagUpdate`), applied to files on disk | Owner requirement; confirmed from MinimServer docs |
+| 2026-12-14 | Rule tag names equal the tag names in the files exactly; no mapping | Owner statement |
+| 2026-12-14 | Replicate the whole MinimServer tag update format | Owner requirement |
+| 2026-12-14 | Albums identified by ALBUM and ALBUMARTIST tags | Owner requirement |
+| 2026-12-14 | `--dry-run` writes a log of planned changes; `--backup` available only without dry-run | Owner requirement |
+| 2026-12-14 | Traverse a set of directories recursively; do not follow symlinks | Owner requirement |
+| 2026-12-14 | Skipped symlinks are recorded in the log | Owner requirement |
+| 2026-12-14 | Backups: full-file copies under `--backup-dir`, timestamped run folders, mirrored structure, never deleted. Log: JSON Lines at `--log`, default timestamped file in the current directory | Suggested defaults, accepted by owner |
+| 2026-12-14 | `catalogue` and `extract` write their log only when there is something to record, and accept `--no-log` (records go to standard error). `update` and `clean` always log | Owner decision |
+| 2026-12-14 | Catalogue output is configurable, with a user-specified tag list; tags missing for an album are ignored for that album | Owner requirement |
+| 2026-12-14 | Catalogue: CSV and JSON first, command-line configuration, all distinct values listed, files missing ALBUM or ALBUMARTIST left out and logged | Suggested defaults, accepted by owner |
+| 2026-12-14 | Tag update and catalogue generation are independent modes; a run does one or the other | Owner requirement |
+| 2026-12-14 | `#AudioData` and `#AudioChannels` are not supported | Owner decision |
+| 2026-12-14 | Modification time updated by default; `--preserve-mtime` keeps it | Owner requirement, so retagged files are picked up by other applications |
+| 2026-12-14 | Catalogue sorted by ALBUMARTIST then ALBUM, alphabetically and case-insensitively; may change | Owner decision |
+| 2026-12-14 | Rules act only on the matching value of a multi-valued tag; not first-value-only and not an error | Suggested default, accepted by owner |
+| 2026-12-14 | ID3 version is never changed (no v2.3 to v2.4 upgrade); multi-value results on a v2.3 file are logged as an error and the file is left unmodified | Owner decision |
+| 2026-12-14 | The tag mapping lives in a separate file, with a shipped default and a `--tag-map` override; composite cases stay in code | Suggested design, accepted by owner |
+| 2026-12-14 | MP3 tag names are translated to ID3 frames using MinimServer's tag mapping table (Appendix A) | Owner pointed to MinimServer's documentation |
+| 2026-12-14 | Mode chosen by subcommand (`update`, `catalogue`); exit codes 0, 1, 2; rules using `#AudioData` or `#AudioChannels` rejected at load; compilations and multi-disc sets need no special catalogue handling | Suggested defaults, accepted by owner |
+| 2026-12-14 | Mapping file is CSV (columns `name,id3v23,id3v24,handler`), not TOML | Table-shaped data; standard library on all Python versions |
+| 2026-12-14 | `mutagen` is the tag library | Owner confirmed |
+| 2026-12-14 | Library is more than 1 TB; the tool streams files one at a time and reads only tags. A small real sample will be provided for tests | Owner information |
+| 2026-12-14 | Two backup modes (`full`, `tags`); only files whose tags will change are backed up; free space checked per file | Owner decision; space check is a suggested default |
+| 2026-12-14 | No restore function in the first version (full backups restored by hand; tag-based restore later). Artwork is never touched, so tags backups exclude it | Owner decision |
+| 2026-12-14 | Appendix A edge cases: number/total halves edited separately; ID3v2.3 DATE limited to YYYY and YYYY-MM-DD; RATING unsupported for MP3; TXXX fallback for unmapped names; ID3v2.2 read-only; COMM with description untouched | Suggested defaults, accepted by owner |
+| 2026-12-14 | Milestones 1 and 2 built (skeleton, scan, tag reader, catalogue mode). Root directories that are themselves symlinks are refused (exit 2). Catalogue mode also writes the run log. `update` is a stub. | Implementation |
+| 2026-12-14 | Rules parser built (`tagutil/rules.py`); `tagutil update` validates the rules file and then stops, because applying rules is not implemented yet | Implementation |
+| 2026-12-14 | Rule engine built (`tagutil/engine.py`). Groups match against the original tags. `update --dry-run` reads files, logs every change and every file that could not be written correctly, and modifies nothing. Real (writing) runs are refused until writing is built | Implementation |
+| 2026-12-14 | Writing built: FLAC and MP3 writers, backups (full and tags), `--preserve-mtime`, read-back verification, `backup` log records. Backups mirror the absolute path, not the path relative to the scanned root. LYRICS is unsupported for MP3 like RATING | Implementation |
+| 2026-12-14 | Python 3.9+ accepted. Backup space is estimated by a dry-run, which sums the sizes of the files that would change | Owner decision |
+| 2026-12-14 | Overlapping or repeated directories are dropped so each file is processed once | Owner decision |
+| 2026-12-14 | Added `extract` subcommand (FR-16), with `--format txt` (`TAG=value` lines) and `--txt-count` (appends `[n]`): distinct tag values with file counts, always showing the count | Owner request; count-always is an assumption to confirm |
+| 2026-12-14 | Added `clean` subcommand (FR-17) with `--patterns` and `--delete`, dry run by default; case-insensitive file-name patterns; protected files (`*.flac`, `*.mp3` always, more can be added with `--protect`) never deleted except `._*` AppleDouble files; no backup of deleted files | Owner request; case-insensitivity is my default, to confirm |
+| 2026-12-14 | `clean`: `--protect` adds to the built-in protected list; protection always overrides delete patterns (no more-specific-pattern override); the `._` AppleDouble exception applies to the built-in list only | Owner decision (the `._` scope is my interpretation) |
+| 2026-12-14 | Tool also generates an album catalogue | Owner requirement |
+
+## Appendix A. Tag name mapping (FLAC and ID3)
+
+Rules and the catalogue use the FLAC/Vorbis name. For MP3 the tool translates it to the ID3 frame below. The mappings are taken from MinimServer's documentation. MPEG-4 and ID3v2.2 are out of scope, so their columns are omitted.
+
+| Tag name (FLAC) | ID3v2.3 | ID3v2.4 |
+|---|---|---|
+| ALBUM | TALB | TALB |
+| ALBUMARTIST | TPE2 | TPE2 |
+| ALBUMARTISTSORT | TSO2 | TSO2 |
+| ALBUMSORT | TSOA | TSOA |
+| ARTIST | TPE1 | TPE1 |
+| ARTISTSORT | TSOP | TSOP |
+| BPM | TBPM | TBPM |
+| COMMENT | COMM | COMM |
+| COMPILATION | TCMP | TCMP |
+| COMPOSER | TCOM | TCOM |
+| COMPOSERSORT | TSOC | TSOC |
+| CONDUCTOR | TPE3 | TPE3 |
+| CONTENTGROUP | TIT1 | TIT1 |
+| COPYRIGHT | TCOP | TCOP |
+| DATE | TYER, TDAT | TDRC |
+| DISCNUMBER | TPOS | TPOS |
+| DISCSUBTITLE | none | TSST |
+| ENCODEDBY | TENC | TENC |
+| GENRE | TCON | TCON |
+| GROUPING | GRP1 | GRP1 |
+| INITIALKEY | TKEY | TKEY |
+| ISRC | TSRC | TSRC |
+| LABEL | TPUB | TPUB |
+| LANGUAGE | TLAN | TLAN |
+| LYRICIST | TEXT | TEXT |
+| LYRICS | USLT | USLT |
+| MOOD | none | TMOO |
+| MOVEMENT | MVNM | MVNM |
+| MOVEMENTNUMBER | MVIN | MVIN |
+| MOVEMENTTOTAL | MVIN | MVIN |
+| ORIGINALALBUM | TOAL | TOAL |
+| ORIGINALARTIST | TOPE | TOPE |
+| ORIGINALDATE | TORY | TDOR |
+| RELEASEDATE | none | TDRL |
+| RATING | POPM | POPM |
+| REMIXER | TPE4 | TPE4 |
+| SUBTITLE | TIT3 | TIT3 |
+| TOTALDISCS | TPOS | TPOS |
+| TOTALTRACKS | TRCK | TRCK |
+| TRACKNUMBER | TRCK | TRCK |
+| TITLE | TIT2 | TIT2 |
+| TITLESORT | TSOT | TSOT |
+| WORK | none | none |
+| any other name | TXXX (description = the name) | TXXX (description = the name) |
+
+### Mapping file
+- The name-to-frame mapping is data kept in a separate file, not in the script. The tool ships a default mapping file containing the table above, and works with no setup.
+- `--tag-map FILE` (`update`, `catalogue` and `extract`; not `clean`, which reads no tags) overrides or extends the default mapping.
+- Format: CSV, read with Python's standard `csv` module (works on every Python 3 version). One row per tag name, with the columns `name,id3v23,id3v24,handler`. A frame list is quoted and comma-separated (e.g. `"TYER,TDAT"`). An empty cell means no frame in that ID3 version. `handler` is empty for simple rows, or names a special handler: `date`, `number` (the part before the slash of a number/total frame), `total` (the part after it), or `rating`.
+- Example rows:
+```csv
+name,id3v23,id3v24,handler
+ALBUM,TALB,TALB,
+DATE,"TYER,TDAT",TDRC,date
+DISCNUMBER,TPOS,TPOS,number
+RATING,POPM,POPM,rating
+MOOD,,TMOO,
+```
+- The file holds simple name-to-frame rows. The composite cases (shared frames, DATE across TYER and TDAT, the RATING conversion) are handled in code. The file only names which special handler applies.
+- The file is validated at startup. If it is malformed, the tool exits with code 2 and modifies nothing.
+
+### Writing (implemented in `tagutil/writer.py`)
+- Only the tags named in the changes are rewritten. Other tags, unknown frames and embedded artwork are left as they were, and the ID3 version never changes. An MP3 with no ID3v2 tag gets a new v2.4 tag.
+- Text is written as UTF-8 in ID3v2.4 and UTF-16 in ID3v2.3.
+- A user text frame (`TXXX`) whose description is the name of a mapped tag, such as `TXXX:CONDUCTOR`, is merged into that tag when it is read. When that tag is written, its values go into the mapped frame (`TPE3`) and the `TXXX` frame is removed.
+- ORIGINALDATE in ID3v2.3 can only be `YYYY` (TORY). Several values in a number or total tag are refused.
+- DATE in ID3v2.3: TYER and TDAT are rewritten and any TIME frame is removed.
+- Before any write the file must be writable. After a write the file is read back, and if any changed tag differs from the expected values an `error` is logged.
+- A modified file gets a new modification time unless `--preserve-mtime` is given.
+
+### Mapping notes (from MinimServer)
+- TXXX: the frame maps to a tag named after its description, upper-cased. For example, TXXX "Performer" = "Yo-Yo Ma" is PERFORMER = Yo-Yo Ma.
+- COMM: if a comment frame has a description, the upper-cased description is appended to the name. For example, description "Songs-DB_Custom4" gives the tag COMMENT "SONGS-DB_CUSTOM4".
+- RATING: POPM maps to RATING only if no TXXX:RATING frame exists. A POPM value of 1 to 255 is converted to a RATING of 1 to 5.
+
+### Edge cases
+- **Shared frames (TPOS, TRCK, MVIN):** these hold a number and a total, like "3/12", and are presented as two tags (DISCNUMBER and TOTALDISCS, TRACKNUMBER and TOTALTRACKS, MOVEMENTNUMBER and MOVEMENTTOTAL). A rule on one half matches and edits only that half, as an exact string ("03" and "3" are different values). The other half is kept. If both halves end up empty, the frame is removed. If a rule would set a total on a file with no number, that file is left unmodified and logged as an error.
+- **DATE:** in ID3v2.4 it is TDRC, read and written as is. In ID3v2.3 it is built from TYER (year) and TDAT (day and month): it is read as `YYYY`, or `YYYY-MM-DD` when TDAT is present. Only those two forms are written (the year to TYER, with TDAT set or removed to match). Any other form on an ID3v2.3 file leaves that file unmodified and is logged as an error.
+- **LYRICS:** also not supported for MP3 files in the first version (USLT frames); a rule that changes it is handled the same way as RATING.
+- **RATING:** not supported for MP3 files in the first version, because the POPM conversion is complex and a wrong conversion silently damages data. A rule that targets RATING on an MP3 file leaves that file unmodified and logs an error. FLAC files work normally, since RATING is plain text there.
+- **Names with no frame in an ID3 version, and WORK:** fall back to a TXXX frame with the name as its description. For example, MOOD on ID3v2.3 is written as `TXXX:MOOD`. This matches the reading rule (`TXXX:MOOD` is read back as MOOD), so the tag round-trips.
+- **ID3v2.2 files:** catalogue mode reads them (mutagen converts the frames in memory). Update mode refuses to write them: the file is left unmodified and logged as an error with the reason "ID3v2.2 not supported". They are not upgraded, consistent with FR-15.
+- **COMM frames with descriptions:** only the COMM frame with an empty description is addressable, as COMMENT. COMM frames with descriptions are left untouched. TBD: add support once the exact tag naming is confirmed against MinimServer's documentation or the owner's sample files.

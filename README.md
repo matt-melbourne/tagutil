@@ -1,0 +1,188 @@
+# tagutil
+
+A command-line batch tag editor and album catalogue generator for FLAC and MP3 files.
+
+- **Update** tags in bulk using rules in [MinimServer's tag update format](https://minimserver.com/ug-other.html#Tag%20update).
+- **Catalogue** every album in a library to CSV or JSON.
+- **Extract** the distinct values of chosen tags, with file counts, to spot inconsistencies.
+- **Clean** out junk files such as `Thumbs.db` and `.DS_Store`.
+
+It is built for large libraries (over 1 TB): files are processed one at a time, only tag data is read, and unchanged files are never rewritten. It is not a GUI and does not decode, transcode or edit audio.
+
+`SPEC.md` is the full specification and the source of truth for behaviour.
+
+## Requirements
+
+- Python 3.9 or later, with the `venv` module (on Debian/Ubuntu: `apt install python3-venv`)
+- [mutagen](https://mutagen.readthedocs.io/) 1.45 or later (installed for you)
+- Developed on Linux
+
+## Installation
+
+### From the release archive
+
+`package.sh` builds `tagutil-<version>.tar.gz`, which bundles the source, tests, examples and the wheels for mutagen and pytest, so the target machine does not need network access.
+
+```
+tar xzf tagutil-0.1.0.tar.gz
+cd tagutil-0.1.0
+./install.sh            # runtime only (mutagen)
+./install.sh --dev      # also installs pytest, to run the tests
+```
+
+`install.sh` creates a `.venv` in the unpacked directory (from the bundled wheels, or from PyPI if there are none) and writes a launcher, `bin/tagutil`. Run the tool with that launcher, optionally after adding `bin/` to your `PATH`:
+
+```
+bin/tagutil --help
+```
+
+To choose a particular interpreter: `PYTHON=/usr/bin/python3.12 ./install.sh`.
+
+### From a source checkout
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'     # or '.' for runtime only
+.venv/bin/python -m tagutil --help
+```
+
+### Building the archive
+
+```
+./package.sh [OUTPUT_DIR]       # default: current directory
+```
+
+This needs network access (to `pip download` the wheels). Without it the archive is built with no wheels and a warning.
+
+## Usage
+
+Exactly one mode is chosen per run, by subcommand. Every command takes one or more library directories, searched recursively. **Symlinks are never followed**, and a root directory that is itself a symlink is refused. Overlapping or repeated directories are scanned once.
+
+| Command | Purpose | Modifies files |
+|---|---|---|
+| `tagutil update DIR... --rules FILE` | Apply a rules file | Yes (unless `--dry-run`) |
+| `tagutil catalogue DIR...` | Write a catalogue of all albums | No |
+| `tagutil extract DIR... --tags LIST` | List distinct tag values with counts | No |
+| `tagutil clean DIR... --patterns FILE` | Remove unwanted non-audio files | Deletes only with `--delete` |
+
+### update
+
+```
+tagutil update /music --rules rules.txt --dry-run
+tagutil update /music --rules rules.txt --backup --backup-dir /backups --backup-mode tags
+```
+
+| Option | Meaning |
+|---|---|
+| `--rules FILE` | Rules file (required) |
+| `--dry-run` | Log what would change; write and back up nothing |
+| `--backup` | Back up each file before it is modified. Requires `--backup-dir`; not allowed with `--dry-run` |
+| `--backup-dir DIR` | Where backups go. Must not be inside a scanned directory |
+| `--backup-mode full\|tags` | `full` (default) copies the whole file; `tags` stores only the original tags as `<path>.tags.json` |
+| `--preserve-mtime` | Keep the original modification time (by default it is updated so other applications notice the retag) |
+| `--tag-map FILE` | Override the tag-to-ID3-frame mapping |
+| `--log FILE` | Run log location (default `tagutil-<timestamp>.log` in the current directory) |
+
+Run with `--dry-run` first. Its summary gives the total size of the files that would change, which is the space `full` backups need.
+
+Only files whose tags actually change are backed up or rewritten. Re-running the same rules changes nothing. Artwork is never read or changed, and the ID3 version of a file is never changed. Each run's backups go in a timestamped subfolder, mirroring the original path. Backups are never deleted and there is no restore command yet: restore `full` backups by copying the files back.
+
+### Rules format
+
+Rules use MinimServer's tag update format. The file is UTF-8, and tag names are the FLAC/Vorbis names.
+
+| Line | Meaning |
+|---|---|
+| `@TAG=value` | Match files where the tag has this value. Starts a group; several `@` lines on the same tag are alternatives |
+| `&TAG=value` | Filter. All `&` lines in a section must match |
+| `=TAG=value` | Replace (must be first update; tag must be the one in `@`) |
+| `-TAG=value` / `-TAG` | Remove that value / remove all values |
+| `+TAG=value` | Add a tag value |
+
+Any other line, including a blank one, ends the group. Example:
+
+```
+@COMPOSER=J. S. Bach
+=COMPOSER=Johann Sebastian Bach
+
+@ARTIST=John Eliot Gardiner, The Monteverdi Choir
+=ARTIST=The Monteverdi Choir
++CONDUCTOR=John Eliot Gardiner
+
+@ALBUM=Greatest Hits
+&ALBUMARTIST=Lenny Kravitz
+=ALBUM=Greatest Hits - Lenny Kravitz
+&ALBUMARTIST=Robbie Williams
+=ALBUM=Greatest Hits - Robbie Williams
+```
+
+Things to know:
+
+- Matching is exact and case-sensitive, and is done against the tags as read from the file, never against the result of an earlier group.
+- On multi-valued tags, a rule acts only on the value it matches.
+- `#AudioData` and `#AudioChannels` are not supported.
+- Any problem in the rules file is reported as `file:line: message`, and nothing is modified (exit 2).
+
+### catalogue
+
+```
+tagutil catalogue /music --tags genre,date --format json --output catalogue.json
+```
+
+One entry per unique ALBUM and ALBUMARTIST pair, sorted by album artist then album (case-insensitive). `--tags` adds tags to the default ALBUM and ALBUMARTIST. Differing values across tracks are all listed (joined with ` | ` in CSV, an array in JSON). Files with no ALBUM or ALBUMARTIST are left out and logged as `missing-album-tags`.
+
+Options: `--tags LIST`, `--format csv|json`, `--output FILE` (default standard output), `--tag-map FILE`, `--log FILE` or `--no-log`.
+
+### extract
+
+```
+tagutil extract /music --tags genre,date
+tagutil extract /music --tags genre --format txt --txt-count
+```
+
+Lists each distinct value of the given tags with the number of files carrying it. Values are compared exactly, so `Rock` and `rock` are separate rows. Formats: `csv` (`TAG,VALUE,COUNT`), `json`, and `txt` (one `TAG=value` line each, handy as input for rules; `--txt-count` appends ` [n]`).
+
+Options: `--tags LIST` (required), `--format csv|json|txt`, `--txt-count`, `--output FILE`, `--tag-map FILE`, `--log FILE` or `--no-log`.
+
+### clean
+
+```
+tagutil clean /music --patterns examples/clean-patterns.txt             # dry run
+tagutil clean /music --patterns examples/clean-patterns.txt --delete    # delete for real
+```
+
+The patterns file has one file-name pattern per line (`*`, `?`, `[seq]`; `#` comments), matched against the name only and ignoring case. Without `--delete` it is a dry run that only logs matches.
+
+Protected files are never deleted, whatever the patterns say: `*.flac` and `*.mp3` always, plus any patterns in a `--protect FILE`. The one exception is macOS `._*` AppleDouble files that carry an audio extension, which `._*` can remove. Symlinks, directories and the run log are never deleted. Deleted files are not backed up. See `examples/clean-patterns.txt` and `examples/clean-protect.txt`.
+
+## Supported tags
+
+Rules, the catalogue and `extract` all use FLAC/Vorbis tag names. For MP3, names are translated to ID3 frames through `tagutil/tagmap.csv` (the table in SPEC.md, Appendix A, taken from MinimServer's tag mappings). Frames with no entry appear as `TXXX` tags named after their description, upper-cased. Use `--tag-map FILE` to override or extend the mapping.
+
+MP3 limits (a refused file is left untouched and logged as an error):
+
+- ID3v2.2 files can be read but not written.
+- RATING and LYRICS cannot be changed on MP3 (they work on FLAC).
+- ID3v2.3 files stay v2.3, so a rule that would leave a tag with several values is refused for that file.
+- In ID3v2.3, DATE can only be `YYYY` or `YYYY-MM-DD`.
+- A total (e.g. TOTALTRACKS) cannot be set on a file that has no number.
+
+## Run log and exit codes
+
+Every run records events as JSON Lines. `update` and `clean` always write a log. `catalogue` and `extract` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Completed with no errors |
+| 1 | Completed, but some files had errors (see the log) |
+| 2 | Did not start: usage error, invalid rules or tag map, symlinked root, or backup directory inside a scanned directory |
+
+## Development
+
+```
+.venv/bin/python -m pytest -q                       # all tests
+.venv/bin/python -m pytest tests/test_rules.py -q   # one file
+.venv/bin/python -m pytest -q -k duplicate          # by name
+```
+
+Tests build minimal FLAC and MP3 files in code, so they need no audio fixtures or ffmpeg. See `CLAUDE.md` for the architecture and `SPEC.md` for requirements, the decision log and open questions.

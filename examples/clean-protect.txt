@@ -1,0 +1,21 @@
+# Extra files that `tagutil clean` must never delete, ON TOP of the built-in
+# *.flac and *.mp3 (those are always protected and need not be listed).
+# One exception applies to those two only: macOS "._" files such as ._01.mp3
+# are not real audio, so a patterns line like ._* can still delete them. Lines
+# in THIS file have no exception: *.jpg keeps ._cover.jpg too.
+# These always win: a file matching a line here is never deleted, even if the
+# patterns file also matches it. Same format as the patterns file. Use with:
+#   tagutil clean /music --patterns clean-patterns.txt --protect clean-protect.txt
+
+# Other audio formats
+*.m4a
+*.ogg
+*.wav
+*.dsf
+
+# Album information worth keeping (this includes Folder.jpg and other cover art)
+*.cue
+*.jpg
+*.png
+*.pdf
+*.log
