@@ -63,6 +63,7 @@ Exactly one mode is chosen per run, by subcommand. Every command takes one or mo
 | `tagutil update DIR... --rules FILE` | Apply a rules file | Yes (unless `--dry-run`) |
 | `tagutil catalogue DIR...` | Write a catalogue of all albums | No |
 | `tagutil extract DIR... --tags LIST` | List distinct tag values with counts | No |
+| `tagutil standardise DIR...` | Move the legacy `ALBUM ARTIST` tag to `ALBUMARTIST` | Yes (unless `--dry-run`) |
 | `tagutil clean DIR... --patterns FILE` | Remove unwanted non-audio files | Deletes only with `--delete` |
 
 ### update
@@ -144,6 +145,22 @@ Lists each distinct value of the given tags with the number of files carrying it
 
 Options: `--tags LIST` (required), `--format csv|json|txt`, `--txt-count`, `--output FILE`, `--tag-map FILE`, `--log FILE` or `--no-log`.
 
+### standardise
+
+Moves the legacy `ALBUM ARTIST` tag (with a space) to `ALBUMARTIST`:
+
+```
+tagutil standardise /music --dry-run
+tagutil standardise /music --backup --backup-dir /backups
+```
+
+- File has only `ALBUM ARTIST`: its values are written as `ALBUMARTIST` and `ALBUM ARTIST` is removed.
+- File has both with the same values: `ALBUM ARTIST` is removed.
+- File has both with different values: left untouched and logged as an `error` to resolve by hand (exit code 1).
+- Files without `ALBUM ARTIST` are not touched.
+
+It takes `--dry-run`, `--backup`, `--backup-dir`, `--backup-mode`, `--preserve-mtime`, `--log` and `--tag-map`, with the same meaning as for `update`. On MP3 the `TXXX:ALBUM ARTIST` frame is removed and `TPE2` written.
+
 ### clean
 
 ```
@@ -169,7 +186,7 @@ MP3 limits (a refused file is left untouched and logged as an error):
 
 ## Run log and exit codes
 
-Every run records events as JSON Lines. `update` and `clean` always write a log. `catalogue` and `extract` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
+Every run records events as JSON Lines. `update`, `standardise` and `clean` always write a log. `catalogue` and `extract` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
 
 | Exit code | Meaning |
 |---|---|

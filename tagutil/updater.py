@@ -1,11 +1,11 @@
-"""Update mode: apply rules to files, optionally writing them (FR-3 to FR-8, FR-11, FR-14)."""
+"""Update mode: apply rules (or another tag transformation) to files, optionally writing them (FR-3 to FR-8, FR-11, FR-14)."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
 
 from .backup import Backup, BackupError
-from .engine import RuleSet, mp3_problem
+from .engine import Refused, mp3_problem
 from .reader import TagReadError, id3_version, read_tags
 from .runlog import RunLog
 from .tagmap import TagMap
@@ -25,7 +25,7 @@ class Counts:
 
 @dataclass
 class Updater:
-    ruleset: RuleSet
+    ruleset: object  # anything with apply(tags) -> (changes, result): a RuleSet or a Standardiser
     tagmap: TagMap
     log: RunLog
     dry_run: bool
@@ -46,7 +46,7 @@ class Updater:
             if not changes:
                 return
             version = id3_version(path) if is_mp3 else None
-        except TagReadError as exc:
+        except (TagReadError, Refused) as exc:
             return self.error(path, str(exc))
         if is_mp3:
             why = mp3_problem(version, changes, result)

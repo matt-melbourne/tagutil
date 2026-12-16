@@ -9,6 +9,7 @@ from dataclasses import asdict
 from .catalogue import IDENTITY, Catalogue
 from .backup import Backup, BackupError
 from .engine import RuleSet
+from .standardise import Standardiser
 from .extract import Extract
 from .reader import TagReadError, read_tags
 from .rules import RulesError, parse_rules
@@ -44,15 +45,18 @@ def build_parser() -> argparse.ArgumentParser:
         group.add_argument("--log", metavar="FILE", help="run log, JSON Lines, written only if there is something to note (default name: tagutil-<timestamp>.log in the current directory)")
         group.add_argument("--no-log", action="store_true", help="write no log file; errors and skipped files are reported on standard error")
 
+    def write_options(p):
+        p.add_argument("--dry-run", action="store_true", help="log what would change without modifying anything")
+        p.add_argument("--backup", action="store_true", help="back up each file before it is modified")
+        p.add_argument("--backup-dir", metavar="DIR", help="where backups are written (required with --backup)")
+        p.add_argument("--backup-mode", choices=["full", "tags"], default="full")
+        p.add_argument("--preserve-mtime", action="store_true", help="keep the original modification time of modified files")
+
     up = sub.add_parser("update", help="apply a tag update rules file to the files")
     common(up)
     tag_map(up)
     up.add_argument("--rules", required=True, metavar="FILE", help="tag update rules file")
-    up.add_argument("--dry-run", action="store_true", help="log what would change without modifying anything")
-    up.add_argument("--backup", action="store_true", help="back up each file before it is modified")
-    up.add_argument("--backup-dir", metavar="DIR", help="where backups are written (required with --backup)")
-    up.add_argument("--backup-mode", choices=["full", "tags"], default="full")
-    up.add_argument("--preserve-mtime", action="store_true", help="keep the original modification time of modified files")
+    write_options(up)
     up.set_defaults(func=cmd_update)
 
     cat = sub.add_parser("catalogue", help="write a catalogue of all albums; modifies no files")
@@ -63,6 +67,12 @@ def build_parser() -> argparse.ArgumentParser:
     cat.add_argument("--format", choices=["csv", "json"], default="csv")
     cat.add_argument("--output", metavar="FILE", help="catalogue file (default: standard output)")
     cat.set_defaults(func=cmd_catalogue)
+
+    st = sub.add_parser("standardise", help="move the legacy 'ALBUM ARTIST' tag to ALBUMARTIST")
+    common(st)
+    tag_map(st)
+    write_options(st)
+    st.set_defaults(func=cmd_standardise)
 
     ext = sub.add_parser("extract", help="list the distinct values of tags with their file counts; modifies no files")
     common(ext, log=False)
@@ -87,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "update":
+    if args.command in ("update", "standardise"):
         if args.backup and args.dry_run:
             parser.error("--backup cannot be used with --dry-run")
         if args.backup and not args.backup_dir:
@@ -160,6 +170,24 @@ def cmd_update(args) -> int:
         for line in exc.errors:
             print(line, file=sys.stderr)
         return _fail(f"{len(exc.errors)} problem(s) in the rules file; nothing was modified")
+    return _run_updater(args, RuleSet(groups), tagmap, dropped, "update", rules=args.rules)
+
+
+def cmd_standardise(args) -> int:
+    problem = _check_dirs(args.dirs)
+    if problem:
+        return _fail(problem)
+    args.dirs, dropped = _drop_overlaps(args.dirs)
+    _note_dropped(dropped)
+    try:
+        tagmap = load_tagmap(args.tag_map)
+    except TagMapError as exc:
+        return _fail(str(exc))
+    return _run_updater(args, Standardiser(), tagmap, dropped, "standardise")
+
+
+def _run_updater(args, ruleset, tagmap, dropped, mode, **header) -> int:
+    """Shared by update and standardise: back up, apply, write, verify and log, file by file."""
     backup = None
     if args.backup:
         try:
@@ -169,9 +197,9 @@ def cmd_update(args) -> int:
     try:
         log = RunLog(
             args.log or default_log_path(),
-            mode="update",
+            mode=mode,
             dry_run=args.dry_run,
-            rules=args.rules,
+            **header,
             directories=args.dirs,
             overlapping_skipped=dropped,
             backup=args.backup_mode if args.backup else None,
@@ -180,7 +208,7 @@ def cmd_update(args) -> int:
     except OSError as exc:
         return _fail(f"cannot write log file: {exc.strerror}")
 
-    updater = Updater(RuleSet(groups), tagmap, log, args.dry_run, backup, args.preserve_mtime)
+    updater = Updater(ruleset, tagmap, log, args.dry_run, backup, args.preserve_mtime)
     counts = updater.counts
 
     def on_symlink(path):

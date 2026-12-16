@@ -23,6 +23,10 @@ UNSUPPORTED_MP3 = {"RATING", "LYRICS"}
 V23_DATE = re.compile(r"^\d{4}(-\d{2}-\d{2})?$")
 
 
+class Refused(Exception):
+    """A file that must be left untouched, with the reason (logged as an error)."""
+
+
 @dataclass
 class Change:
     tag: str

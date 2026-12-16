@@ -18,9 +18,10 @@ The project uses a virtualenv in `.venv` (mutagen and pytest are installed there
 .venv/bin/python -m tagutil extract DIR --tags genre,date
 .venv/bin/python -m tagutil clean DIR --patterns junk.txt        # dry run; add --delete to remove
 .venv/bin/python -m tagutil update DIR --rules rules.txt --dry-run
+.venv/bin/python -m tagutil standardise DIR --dry-run
 ```
 
-`update` and `clean` always write a JSON Lines run log, by default `tagutil-<timestamp>.log` in the current directory. `catalogue` and `extract` write it only if there is something to note, and take `--no-log` to skip it (records go to stderr). Pass `--log` to put it elsewhere, and delete stray logs if you run from the repo root. There is no linter configured.
+`update`, `standardise` and `clean` always write a JSON Lines run log, by default `tagutil-<timestamp>.log` in the current directory. `catalogue` and `extract` write it only if there is something to note, and take `--no-log` to skip it (records go to stderr). Pass `--log` to put it elsewhere, and delete stray logs if you run from the repo root. There is no linter configured.
 
 ## Packaging
 
@@ -32,7 +33,7 @@ The project uses a virtualenv in `.venv` (mutagen and pytest are installed there
 
 ## Architecture
 
-Four independent modes, chosen by subcommand in `tagutil/cli.py`. `catalogue` and `extract` (distinct values of chosen tags with file counts, `tagutil/extract.py`) never modify files and need no rules. `clean` (`tagutil/clean.py`) deletes non-audio files named in a patterns file, as a dry run unless `--delete` is given, and never deletes protected files (`*.flac`, `*.mp3`, plus any added with `--protect`) except `._*` AppleDouble ones. `update` applies a rules file. Exit codes: 0 success, 1 finished with per-file errors, 2 did not start (usage error, invalid rules or tag map, symlinked root, backup directory inside a scanned directory).
+Five independent modes, chosen by subcommand in `tagutil/cli.py`. `catalogue` and `extract` (distinct values of chosen tags with file counts, `tagutil/extract.py`) never modify files and need no rules. `clean` (`tagutil/clean.py`) deletes non-audio files named in a patterns file, as a dry run unless `--delete` is given, and never deletes protected files (`*.flac`, `*.mp3`, plus any added with `--protect`) except `._*` AppleDouble ones. `update` applies a rules file. `standardise` (`tagutil/standardise.py`) moves the legacy `ALBUM ARTIST` tag to `ALBUMARTIST`; it is a fixed transformation with the same `apply(tags)` interface as `RuleSet`, run through the same `Updater` (a `Refused` exception leaves a file untouched and logs an error). Exit codes: 0 success, 1 finished with per-file errors, 2 did not start (usage error, invalid rules or tag map, symlinked root, backup directory inside a scanned directory).
 
 Pipeline for `update`, one file at a time:
 
