@@ -101,3 +101,12 @@ def test_update_rejects_backup_with_dry_run():
     with pytest.raises(SystemExit) as exc:
         main(["update", "x", "--rules", "r", "--backup", "--backup-dir", "b", "--dry-run"])
     assert exc.value.code == 2
+
+
+def test_start_message_goes_to_stderr_not_into_the_catalogue(tmp_path, make_flac, capsys):
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", ALBUM="A", ALBUMARTIST="B")
+    assert main(["catalogue", str(lib), "--no-log"]) == 0
+    out, err = capsys.readouterr()
+    assert out == "ALBUMARTIST,ALBUM\nB,A\n"
+    assert err.startswith("Generating catalogue...")

@@ -219,6 +219,8 @@ def _run_updater(args, ruleset, tagmap, dropped, mode, **header) -> int:
         counts.errors += 1
         log.write("error", path=path, message=exc.strerror or str(exc))
 
+    label = {"update": "Updating tags", "standardise": "Standardising tags"}[mode]
+    print(f"{label}{' (dry run)' if args.dry_run else ''}...", file=sys.stderr)
     with log:
         for path in iter_audio_files(args.dirs, on_symlink, on_scan_error):
             updater.process(path)
@@ -288,6 +290,7 @@ def cmd_catalogue(args) -> int:
         counts["errors"] += 1
         log.write("error", path=path, message=exc.strerror or str(exc))
 
+    print("Generating catalogue...", file=sys.stderr)  # stderr, as stdout may carry the catalogue
     with log:
         for path in iter_audio_files(args.dirs, on_symlink, on_scan_error):
             counts["files"] += 1
@@ -367,6 +370,7 @@ def cmd_extract(args) -> int:
         counts["errors"] += 1
         log.write("error", path=path, message=exc.strerror or str(exc))
 
+    print("Extracting tag values...", file=sys.stderr)
     with log:
         for path in iter_audio_files(args.dirs, on_symlink, on_scan_error):
             counts["files"] += 1
@@ -444,12 +448,15 @@ def cmd_clean(args) -> int:
         counts["errors"] += 1
         log.write("error", path=path, message=exc.strerror or str(exc))
 
+    print(f"Looking for files to delete{' (dry run)' if dry_run else ''}...", file=sys.stderr)
     with log:
         for path in iter_files(args.dirs, matcher.matches, on_symlink, on_scan_error):
             name = os.path.basename(path)
             if os.path.realpath(path) == own_log:
                 continue  # never delete the run log being written
             counts["files"] += 1
+            if counts["files"] % PROGRESS_INTERVAL == 0:
+                print(f"{counts['files']} matching files processed", file=sys.stderr)
             if is_protected(name, built_in, extra):
                 counts["protected"] += 1
                 log.write("protected", path=path)
