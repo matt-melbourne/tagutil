@@ -9,6 +9,17 @@ A command-line batch tag editor and album catalogue generator for FLAC and MP3 f
 
 It is built for large libraries (over 1 TB): files are processed one at a time, only tag data is read, and unchanged files are never rewritten. It is not a GUI and does not decode, transcode or edit audio.
 
+## ⚠️ Warning: use at your own risk
+
+`tagutil` rewrites the tags in your music files, and `clean --delete` permanently deletes files. It has had only limited testing: the automated tests use small synthetic FLAC and MP3 files, and it has not been tried on a wide range of real-world libraries, taggers or unusual files. Bugs, data loss and corrupted tags are possible, and the software is provided as is, with no warranty.
+
+Before running it on a library you care about:
+
+- **Back up first.** Copy your files, or use `--backup --backup-dir DIR` with `update` and `standardise`. `clean --delete` does not back up what it deletes.
+- **Dry run first.** Use `--dry-run` (for `update` and `standardise`) or leave out `--delete` (for `clean`), then read the run log.
+- **Try a small test folder** of copies before pointing it at the whole library.
+- **Check the results** in your player or tag editor before you delete your backups.
+
 `SPEC.md` is the full specification and the source of truth for behaviour.
 
 ## Requirements
