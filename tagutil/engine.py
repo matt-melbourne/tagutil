@@ -74,6 +74,8 @@ def _apply_group(group: Group, original: dict, working: dict) -> None:
             values[:] = list(dict.fromkeys(replaced))  # drop duplicates, keep first
         elif update.kind == "-":
             values[:] = [] if update.value is None else [v for v in values if v != update.value]
+        elif update.kind == "~":  # tagutil extension: set the tag to exactly this value
+            values[:] = [update.value]
         elif update.value not in values:  # "+"
             values.append(update.value)
         if not values:

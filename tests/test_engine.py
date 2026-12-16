@@ -128,3 +128,60 @@ def test_mp3_problems_are_detected(version, rules, tags, fragment):
 def test_mp3_changes_that_can_be_written(version, rules, tags):
     ch, res = changes_for(rules, tags)
     assert mp3_problem(version, ch, res) is None
+
+
+def test_tilde_sets_a_tag_to_exactly_one_value():
+    from tagutil.engine import RuleSet
+    from tagutil.rules import parse_rules_text
+    rs = RuleSet(parse_rules_text("@COMPOSER=Bach\n~COMPOSERSORT=Bach, J. S.\n"))
+    for existing in ([], ["Old"], ["Old", "Older"], ["Bach, J. S."]):
+        tags = {"COMPOSER": ["Bach"], **({"COMPOSERSORT": existing} if existing else {})}
+        assert rs.apply(tags)[1]["COMPOSERSORT"] == ["Bach, J. S."]
+    assert rs.apply({"COMPOSER": ["Bach"], "COMPOSERSORT": ["Bach, J. S."]})[0] == []  # idempotent
+    assert rs.apply({"COMPOSER": ["Other"], "COMPOSERSORT": ["Old"]})[0] == []  # not matched
+
+
+def test_tilde_on_the_matched_tag_and_with_other_updates():
+    from tagutil.engine import RuleSet
+    from tagutil.rules import parse_rules_text
+    rs = RuleSet(parse_rules_text("@COMPOSER=Bach\n~COMPOSER=J. S. Bach\n+GENRE=Classical\n~GENRE=Baroque\n+GENRE=Organ\n"))
+    _, result = rs.apply({"COMPOSER": ["Bach", "Other"], "GENRE": ["Pop"]})
+    assert result == {"COMPOSER": ["J. S. Bach"], "GENRE": ["Baroque", "Organ"]}
+
+
+def test_tilde_works_inside_filter_sections():
+    from tagutil.engine import RuleSet
+    from tagutil.rules import parse_rules_text
+    rs = RuleSet(parse_rules_text("@COMPOSER=Bach\n&GENRE=Pop\n~COMPOSERSORT=A\n&GENRE=Rock\n~COMPOSERSORT=B\n"))
+    assert rs.apply({"COMPOSER": ["Bach"], "GENRE": ["Rock"], "COMPOSERSORT": ["x", "y"]})[1]["COMPOSERSORT"] == ["B"]
+
+
+def test_tilde_errors():
+    import pytest
+    from tagutil.rules import RulesError, parse_rules_text
+    for text, message in [
+        ("@A=1\n~B=x\n~B=y\n", "twice"),
+        ("@A=1\n~B\n", "needs a value"),
+        ("@A=1\n~B=\n", "needs a value"),
+        ("~B=x\n", "without a preceding"),
+        ("@A=1\n~B=x\n=A=2\n", "first update"),
+    ]:
+        with pytest.raises(RulesError) as exc:
+            parse_rules_text(text)
+        assert message in exc.value.errors[0], (text, exc.value.errors)
+    parse_rules_text("@A=1\n~B=x\n~C=y\n+B=z\n")  # different tags, and + after ~, are fine
+
+
+def test_tilde_on_disk_flac_and_mp3(tmp_path, make_flac, make_mp3):
+    from mutagen.flac import FLAC
+    from mutagen.id3 import ID3, TSOC
+    from tagutil.cli import main
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", COMPOSER="Bach", COMPOSERSORT=["Old", "Older"])
+    make_mp3(lib / "a.mp3", version=3, extra=[TSOC(encoding=3, text=["Old"])])
+    rules = tmp_path / "r.rules"
+    rules.write_text("@COMPOSER=Bach\n~COMPOSERSORT=Bach, J. S.\n\n@COMPOSERSORT=Old\n~COMPOSERSORT=Bach, J. S.\n")
+    code = main(["update", str(lib), "--rules", str(rules), "--log", str(tmp_path / "l.log")])
+    assert code == 0 and FLAC(lib / "a.flac")["COMPOSERSORT"] == ["Bach, J. S."]
+    frames = ID3(lib / "a.mp3")
+    assert frames["TSOC"].text == ["Bach, J. S."] and frames.version == (2, 3, 0)

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-INSTRUCTIONS = "@&=-+"
+INSTRUCTIONS = "@&=-+~"
 
 
 class RulesError(Exception):
@@ -26,7 +26,7 @@ class RulesError(Exception):
 
 @dataclass
 class Update:
-    kind: str  # "=" replace, "-" remove, "+" add
+    kind: str  # "=" replace, "-" remove, "+" add, "~" set (tagutil extension)
     tag: str
     value: str | None  # None only for "-TAG" (remove every value of the tag)
     line: int
@@ -194,6 +194,9 @@ class _Parser:
             if kind == "-" and value is not None and (len(g.values) != 1 or value != g.values[0]):
                 self.error(lineno, "'-TAG=value' needs a single '@' line with that same value")
                 return
+        if kind == "~" and any(u.kind == "~" and u.tag == tag for u in updates):
+            self.error(lineno, f"'~{tag}' appears twice in one group or section")
+            return
         updates.append(Update(kind, tag, value, lineno))
 
     def finish_group(self, lineno: int) -> None:

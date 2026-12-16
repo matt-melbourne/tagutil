@@ -99,6 +99,15 @@ Rules use MinimServer's tag update format. The file is UTF-8, and tag names are 
 | `=TAG=value` | Replace (must be first update; tag must be the one in `@`) |
 | `-TAG=value` / `-TAG` | Remove that value / remove all values |
 | `+TAG=value` | Add a tag value |
+| `~TAG=value` | Set: the tag ends up with exactly this one value (tagutil extension, not in MinimServer) |
+
+`~` can name any tag and may come anywhere in the updates. It removes whatever values the tag has and writes the one value, so it never leaves a second value behind the way `+` can:
+
+```
+@COMPOSER=Beethoven
+=COMPOSER=Ludwig van Beethoven
+~COMPOSERSORT=Beethoven, Ludwig van
+```
 
 Any other line, including a blank one, ends the group. Example:
 

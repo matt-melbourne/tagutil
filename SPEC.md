@@ -112,7 +112,8 @@ The rules file follows MinimServer's tag update file format (https://minimserver
 | `&` | Filter (optional). Follows an `@` line. A file must match all `&` lines in a section for that section's updates to apply. |
 | `=` | Replace. `=<tag>=<new value>`. Must be the first update in a group or section. The tag name must be the same as in the `@` line(s). |
 | `-` | Remove. `-<tag>=<value>` (group must have a single `@` line, and the value must equal it) or `-<tag>` (any number of `@` lines). Must be the first update in a group or section. |
-| `+` | Add a new tag: `+<tag>=<value>`. May be first in a group or section, or follow `=`, `-` or another `+`. |
+| `+` | Add a new tag: `+<tag>=<value>`. May be first in a group or section, or follow `=`, `-`, `~` or another `+`. |
+| `~` | Set (tagutil extension, not in MinimServer): `~<tag>=<value>`. The tag ends up with exactly that one value, whatever it held before (all other values removed). Any tag, not only the `@` tag; may appear anywhere among the updates, and may be followed by `+`. The same tag may not be set twice in one group or section. An empty value is rejected. |
 
 ### Parsing details (implemented in `tagutil/rules.py`)
 - Tag names in rules are normalised to upper case. Values are exact: no trimming, and everything after the first `=` is the value, so a value may itself contain `=`.
@@ -167,6 +168,7 @@ The MinimServer page does not define behaviour when a file has several values fo
 ```
 
 ### Differences from MinimServer to decide
+- Extension: the `~` (set) update line, added so one rule can replace every value of a tag with a single value, which `+` (adds a second value) and `-`/`=` (limited to the `@` tag) cannot do. Rules files that use it will not load in MinimServer; files that do not are unaffected. Every other line still follows MinimServer.
 - Tag names: rule tag names are the MinimServer tag names, which equal the FLAC (Vorbis comment) names. For MP3 they are translated to ID3 frames using the table in Appendix A (source: https://minimserver.com/ug-library.html#Tag%20mappings). Frames with no table entry (TXXX) map to a tag named after the frame description, upper-cased.
 - MinimServer's `writeTagChanges` (a report of changes) corresponds to FR-7. `writeAllTags` (list of every tag value, used to get exact match values) could be a useful extra command. TBD.
 
@@ -274,6 +276,7 @@ Smaller details:
 | 2026-12-14 | Rules use MinimServer's tag update file format (`tagUpdate`), applied to files on disk | Owner requirement; confirmed from MinimServer docs |
 | 2026-12-16 | Rules match tag names exactly: `ALBUM ARTIST` and ALBUMARTIST are different tags, so `@ALBUM ARTIST` updates only `ALBUM ARTIST` and `@ALBUMARTIST` only ALBUMARTIST. Standardising on ALBUMARTIST and removing the legacy `ALBUM ARTIST` is the separate `standardise` mode (FR-18). Replaces the same-day alias decision | Owner decision |
 | 2026-12-16 | Added `standardise` subcommand (FR-18): ALBUM ARTIST moved to ALBUMARTIST; both present with different values is an error and the file is left alone. Named `standardise` because `clean` is taken | Owner request and decision |
+| 2026-12-16 | Added the `~TAG=value` (set) update line as a deliberate extension of the MinimServer format: follow MinimServer, extend where it makes sense. Replaces all values of any tag with one value. A line starting with `~` previously ended a group | Owner decision |
 | 2026-12-14 | Rule tag names equal the tag names in the files exactly; no mapping | Owner statement |
 | 2026-12-14 | Replicate the whole MinimServer tag update format | Owner requirement |
 | 2026-12-14 | Albums identified by ALBUM and ALBUMARTIST tags | Owner requirement |
