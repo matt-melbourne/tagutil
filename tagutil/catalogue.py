@@ -6,6 +6,9 @@ import json
 
 JOIN = " | "  # separates several values in one CSV cell, and in the identity fields
 IDENTITY = ("ALBUM", "ALBUMARTIST")
+# Some files spell the album artist tag with a space. Checked in this order; the first one
+# with a value wins, so ALBUMARTIST takes priority when a file has both.
+ALBUM_ARTIST_NAMES = ("ALBUMARTIST", "ALBUM ARTIST")
 
 
 class Catalogue:
@@ -18,7 +21,7 @@ class Catalogue:
     def add(self, tags: dict[str, list[str]]) -> bool:
         """Add one file's tags. Returns False if ALBUM or ALBUMARTIST is missing."""
         album = tuple(tags.get("ALBUM", ()))
-        artist = tuple(tags.get("ALBUMARTIST", ()))
+        artist = next((tuple(tags[n]) for n in ALBUM_ARTIST_NAMES if tags.get(n)), ())
         if not album or not artist:
             return False
         entry = self._albums.setdefault((album, artist), {})

@@ -68,6 +68,7 @@ The catalogue output is configurable.
 - Output format: selectable by the user. First version supports CSV and JSON. Other formats (Markdown, HTML) are possible later.
 - Tags with different values across the tracks of one album: all distinct values are listed (none are dropped). Multi-valued tags are handled the same way. In CSV, several values in one cell are joined with ` | `. In JSON, they are an array. A tag an album does not have is an empty CSV cell and an absent JSON key. If ALBUM or ALBUMARTIST itself has several values on a file, the tuple of values is the album's identity, shown joined with ` | `.
 - Sorting: by ALBUMARTIST, then ALBUM, both alphabetically. Order is not important because the catalogue is searched rather than read, and this default may change later, so the sort is kept in one place in the code. The comparison is case-insensitive, so "abba" and "ABBA" sort together. Albums with a missing ALBUMARTIST are left out of the catalogue, so their sort position does not arise.
+- Album artist tag name: the catalogue reads ALBUMARTIST, and falls back to `ALBUM ARTIST` (with a space) when ALBUMARTIST is absent or empty. If a file has both, ALBUMARTIST wins. The names are hard-coded (`ALBUM_ARTIST_NAMES` in `catalogue.py`). The entry always reports the value under ALBUMARTIST.
 - Grouping: none; the catalogue is a flat list.
 - Files with no ALBUM or ALBUMARTIST: left out of the catalogue and reported in the log as a `missing-album-tags` record.
 - Compilations and multi-disc sets need no special handling. All discs of a multi-disc set share one ALBUM and ALBUMARTIST pair and so merge into one entry. A compilation with a common ALBUMARTIST (e.g. "Various Artists") is one entry however the track artists differ. If the tracks of an album disagree on ALBUMARTIST they appear as separate entries, which helps reveal tagging mistakes.
@@ -274,6 +275,7 @@ Smaller details:
 | 2026-12-14 | `catalogue` and `extract` write their log only when there is something to record, and accept `--no-log` (records go to standard error). `update` and `clean` always log | Owner decision |
 | 2026-12-14 | Catalogue output is configurable, with a user-specified tag list; tags missing for an album are ignored for that album | Owner requirement |
 | 2026-12-14 | Catalogue: CSV and JSON first, command-line configuration, all distinct values listed, files missing ALBUM or ALBUMARTIST left out and logged | Suggested defaults, accepted by owner |
+| 2026-12-16 | Catalogue accepts `ALBUM ARTIST` as well as ALBUMARTIST, ALBUMARTIST taking priority; hard-coded | Owner decision |
 | 2026-12-14 | Tag update and catalogue generation are independent modes; a run does one or the other | Owner requirement |
 | 2026-12-14 | `#AudioData` and `#AudioChannels` are not supported | Owner decision |
 | 2026-12-14 | Modification time updated by default; `--preserve-mtime` keeps it | Owner requirement, so retagged files are picked up by other applications |

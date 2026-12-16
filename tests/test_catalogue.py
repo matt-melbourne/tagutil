@@ -24,6 +24,15 @@ def test_missing_album_or_artist_is_rejected():
     assert len(c) == 0
 
 
+def test_album_artist_with_space_is_accepted_and_albumartist_wins():
+    c = Catalogue([])
+    assert c.add({"ALBUM": ["A"], "ALBUM ARTIST": ["Spaced"]})
+    assert c.add({"ALBUM": ["B"], "ALBUMARTIST": ["Joined"], "ALBUM ARTIST": ["Spaced"]})
+    assert c.add({"ALBUM": ["C"], "ALBUMARTIST": [], "ALBUM ARTIST": ["Spaced"]})
+    assert [(e["ALBUM"], e["ALBUMARTIST"]) for e in c.entries()] == [
+        ("B", "Joined"), ("A", "Spaced"), ("C", "Spaced")]
+
+
 def test_csv_and_json_output():
     c = Catalogue(["GENRE"])
     c.add({"ALBUM": ["A"], "ALBUMARTIST": ["B"], "GENRE": ["x", "y"]})
