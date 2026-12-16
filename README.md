@@ -6,7 +6,7 @@ A command-line batch tag editor and album catalogue generator for FLAC and MP3 f
 - **Catalogue** every album in a library to CSV or JSON.
 - **Find** files that have a tag (or a given `TAG=value`), or have no value for it.
 - **Extract** the distinct values of chosen tags, with file counts, to spot inconsistencies.
-- **Standardise** the legacy `ALBUM ARTIST` tag to `ALBUMARTIST`, so every file uses one spelling.
+- **Standardise** the legacy `ALBUM ARTIST` tag to `ALBUMARTIST`.
 - **Clean** out junk files such as `Thumbs.db` and `.DS_Store`.
 
 It is built for large libraries (over 1 TB): files are processed one at a time, only tag data is read, and unchanged files are never rewritten. It is not a GUI and does not decode, transcode or edit audio.
