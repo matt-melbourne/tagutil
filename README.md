@@ -5,6 +5,7 @@ A command-line batch tag editor and album catalogue generator for FLAC and MP3 f
 - **Update** tags in bulk using rules in [MinimServer's tag update format](https://minimserver.com/ug-other.html#Tag%20update).
 - **Catalogue** every album in a library to CSV or JSON.
 - **Extract** the distinct values of chosen tags, with file counts, to spot inconsistencies.
+- **Standardise** the legacy `ALBUM ARTIST` tag to `ALBUMARTIST`, so every file uses one spelling.
 - **Clean** out junk files such as `Thumbs.db` and `.DS_Store`.
 
 It is built for large libraries (over 1 TB): files are processed one at a time, only tag data is read, and unchanged files are never rewritten. It is not a GUI and does not decode, transcode or edit audio.
