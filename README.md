@@ -136,12 +136,14 @@ Things to know:
 ### catalogue
 
 ```
-tagutil catalogue /music --tags genre,date --format json --output catalogue.json
+tagutil catalogue /music                                    # columns ALBUMARTIST, ALBUM
+tagutil catalogue /music --tags albumartist,album,genre,date --format json --output catalogue.json
+tagutil catalogue /music --tags genre,albumartist,album     # sorted by genre first
 ```
 
-One entry per unique ALBUM and ALBUMARTIST pair, sorted by album artist then album (case-insensitive). Columns are ALBUMARTIST, ALBUM, then the tags from `--tags`. Differing values across tracks are all listed (joined with ` | ` in CSV, an array in JSON). Files with no ALBUM or ALBUMARTIST are left out and logged as `missing-album-tags`.
+One entry per unique ALBUM and ALBUMARTIST pair. `--tags` is the list of columns, in order, and the rows are sorted by those columns in the same order (case-insensitive). The default is `ALBUMARTIST,ALBUM`. Giving `--tags` replaces the default, so ALBUM and ALBUMARTIST appear only if you list them, and the first tag listed is the main sort key. For example `--tags album,albumartist` sorts by album first, and `--tags genre` gives one genre per album, sorted by genre. An album is still the ALBUM and ALBUMARTIST pair even when they are not shown, so each album is one row. Differing values across tracks are all listed (joined with ` | ` in CSV, an array in JSON). Files with no ALBUM or ALBUMARTIST are left out and logged as `missing-album-tags`.
 
-Options: `--tags LIST`, `--format csv|json`, `--output FILE` (default standard output), `--tag-map FILE`, `--log FILE` or `--no-log`.
+Options: `--tags LIST` (columns and sort order, default `ALBUMARTIST,ALBUM`), `--format csv|json`, `--output FILE` (default standard output), `--tag-map FILE`, `--log FILE` or `--no-log`.
 
 ### extract
 

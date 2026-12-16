@@ -61,14 +61,14 @@ A batch editor for metadata tags in music files (primarily FLAC and MP3). It app
 
 The catalogue output is configurable.
 
-- Album identity: one entry per unique ALBUM and ALBUMARTIST pair.
-- Tag list: the user specifies which tags to include for each album as a list of tag names (option name TBD, e.g. `--catalogue-tags`). Tag names are used exactly as they appear in the files, as for rules.
+- Album identity: one entry per unique ALBUM and ALBUMARTIST pair. This holds even when `--tags` does not list them: they still decide which tracks form an album, so each album is one row, and a file without them is still left out.
+- Tag list (`--tags`): the user gives the tags to output as a list of tag names, which are the columns in that order and also the sort keys (see Sorting). Tag names are used exactly as they appear in the files, as for rules. The list replaces the default, so ALBUM and ALBUMARTIST are shown only if listed. An empty list is a usage error (exit 2).
   - A tag in the list that does not exist for an album is ignored for that album: it is left out of that album's entry and does not cause an error.
-  - If no tag list is given, the default is ALBUMARTIST and ALBUM only.
+  - If no tag list is given, the default is `ALBUMARTIST,ALBUM`.
 - Configuration: command-line options (a config file is not part of the first version).
 - Output format: selectable by the user. First version supports CSV and JSON. Other formats (Markdown, HTML) are possible later.
 - Tags with different values across the tracks of one album: all distinct values are listed (none are dropped). Multi-valued tags are handled the same way. In CSV, several values in one cell are joined with ` | `. In JSON, they are an array. A tag an album does not have is an empty CSV cell and an absent JSON key. If ALBUM or ALBUMARTIST itself has several values on a file, the tuple of values is the album's identity, shown joined with ` | `.
-- Sorting: by ALBUMARTIST, then ALBUM, both alphabetically. The ALBUMARTIST column comes first, then ALBUM, then the listed tags (CSV columns and JSON key order). Order is not important because the catalogue is searched rather than read, and this default may change later, so the sort is kept in one place in the code. The comparison is case-insensitive, so "abba" and "ABBA" sort together. Albums with a missing ALBUMARTIST are left out of the catalogue, so their sort position does not arise.
+- Sorting: by the listed tags in the order given, so the default is ALBUMARTIST then ALBUM. The CSV columns and JSON keys follow the same order. A multi-valued tag sorts on its values joined with ` | `; an album without the tag sorts first. Ties are broken by ALBUMARTIST then ALBUM, so the order is always the same. Order is not important because the catalogue is searched rather than read, so the sort is kept in one place in the code (`Catalogue._sort_key`). The comparison is case-insensitive, so "abba" and "ABBA" sort together. Albums with a missing ALBUMARTIST are left out of the catalogue, so their sort position does not arise.
 - Album artist tag name: the catalogue reads ALBUMARTIST, and falls back to `ALBUM ARTIST` (with a space) when ALBUMARTIST is absent or empty. If a file has both, ALBUMARTIST wins. The names are hard-coded (`ALBUM_ARTIST_NAMES` in `catalogue.py`). The entry always reports the value under ALBUMARTIST.
 - Grouping: none; the catalogue is a flat list.
 - Files with no ALBUM or ALBUMARTIST: left out of the catalogue and reported in the log as a `missing-album-tags` record.
@@ -293,6 +293,7 @@ Smaller details:
 | 2026-12-14 | Modification time updated by default; `--preserve-mtime` keeps it | Owner requirement, so retagged files are picked up by other applications |
 | 2026-12-14 | Catalogue sorted by ALBUMARTIST then ALBUM, alphabetically and case-insensitively; may change | Owner decision |
 | 2026-12-16 | Catalogue columns (CSV) and keys (JSON) are ordered ALBUMARTIST, ALBUM, then the listed tags, matching the sort order | Owner request |
+| 2026-12-17 | Catalogue `--tags` is the ordered list of columns and also the sort order, default `ALBUMARTIST,ALBUM`; it replaces the default rather than adding to it, so ALBUM and ALBUMARTIST need not be listed. Album identity stays the ALBUM and ALBUMARTIST pair, so a row is still one album. Supersedes the 2026-12-16 column-order entry | Owner request |
 | 2026-12-14 | Rules act only on the matching value of a multi-valued tag; not first-value-only and not an error | Suggested default, accepted by owner |
 | 2026-12-14 | ID3 version is never changed (no v2.3 to v2.4 upgrade); multi-value results on a v2.3 file are logged as an error and the file is left unmodified | Owner decision |
 | 2026-12-14 | The tag mapping lives in a separate file, with a shipped default and a `--tag-map` override; composite cases stay in code | Suggested design, accepted by owner |

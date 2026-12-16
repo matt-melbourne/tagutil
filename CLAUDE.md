@@ -14,7 +14,7 @@ The project uses a virtualenv in `.venv` (mutagen and pytest are installed there
 .venv/bin/python -m pytest -q                      # all tests
 .venv/bin/python -m pytest tests/test_rules.py -q  # one file
 .venv/bin/python -m pytest -q -k duplicate         # tests matching a name
-.venv/bin/python -m tagutil catalogue DIR --tags genre,date --format json --output cat.json
+.venv/bin/python -m tagutil catalogue DIR --tags albumartist,album,genre,date --format json --output cat.json
 .venv/bin/python -m tagutil extract DIR --tags genre,date
 .venv/bin/python -m tagutil clean DIR --patterns junk.txt        # dry run; add --delete to remove
 .venv/bin/python -m tagutil update DIR --rules rules.txt --dry-run

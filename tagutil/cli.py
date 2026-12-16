@@ -6,7 +6,7 @@ import os
 import sys
 from dataclasses import asdict
 
-from .catalogue import IDENTITY, Catalogue
+from .catalogue import DEFAULT_COLUMNS, Catalogue
 from .backup import Backup, BackupError
 from .engine import RuleSet
 from .standardise import Standardiser
@@ -63,7 +63,10 @@ def build_parser() -> argparse.ArgumentParser:
     common(cat, log=False)
     optional_log(cat)
     tag_map(cat)
-    cat.add_argument("--tags", default="", metavar="LIST", help="comma-separated tags to include besides ALBUM and ALBUMARTIST")
+    cat.add_argument("--tags", default=",".join(DEFAULT_COLUMNS), metavar="LIST",
+                     help="comma-separated tags to output, as columns in this order; the rows are sorted by them in the same "
+                          "order, case-insensitively. Replaces the default, so ALBUM and ALBUMARTIST appear only if listed "
+                          "(default: %(default)s). Each row is still one album, and files without ALBUM or ALBUMARTIST are left out")
     cat.add_argument("--format", choices=["csv", "json"], default="csv")
     cat.add_argument("--output", metavar="FILE", help="catalogue file (default: standard output)")
     cat.set_defaults(func=cmd_catalogue)
@@ -256,10 +259,12 @@ def cmd_catalogue(args) -> int:
     except TagMapError as exc:
         return _fail(str(exc))
 
-    extra = []
+    columns = []
     for name in (t.strip().upper() for t in args.tags.split(",")):
-        if name and name not in IDENTITY and name not in extra:
-            extra.append(name)
+        if name and name not in columns:
+            columns.append(name)
+    if not columns:
+        return _fail("--tags needs at least one tag name")
     if args.output:
         out_dir = os.path.dirname(os.path.abspath(args.output))
         if not os.path.isdir(out_dir) or not os.access(out_dir, os.W_OK):
@@ -271,7 +276,7 @@ def cmd_catalogue(args) -> int:
             mode="catalogue",
             directories=args.dirs,
             overlapping_skipped=dropped,
-            tags=list(IDENTITY) + extra,
+            tags=columns,
             format=args.format,
         )
     except OSError as exc:
@@ -279,7 +284,7 @@ def cmd_catalogue(args) -> int:
     if dropped:
         log.force()  # a dropped overlapping directory is worth noting in the header
 
-    catalogue = Catalogue(extra)
+    catalogue = Catalogue(columns)
     counts = {"files": 0, "no_album": 0, "symlinks": 0, "errors": 0}
 
     def on_symlink(path):

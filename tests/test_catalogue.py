@@ -7,7 +7,7 @@ from tagutil.cli import main
 
 
 def test_albums_are_unique_sorted_and_aggregate_values():
-    c = Catalogue(["GENRE", "DATE"])
+    c = Catalogue(["ALBUMARTIST", "ALBUM", "GENRE", "DATE"])
     c.add({"ALBUM": ["b"], "ALBUMARTIST": ["Zed"], "GENRE": ["Rock"]})
     c.add({"ALBUM": ["b"], "ALBUMARTIST": ["Zed"], "GENRE": ["Pop", "Rock"]})
     c.add({"ALBUM": ["A"], "ALBUMARTIST": ["abba"], "DATE": ["1976"]})
@@ -18,14 +18,14 @@ def test_albums_are_unique_sorted_and_aggregate_values():
 
 
 def test_missing_album_or_artist_is_rejected():
-    c = Catalogue([])
+    c = Catalogue(["ALBUMARTIST", "ALBUM"])
     assert not c.add({"ALBUM": ["x"]})
     assert not c.add({"ALBUMARTIST": ["x"]})
     assert len(c) == 0
 
 
 def test_album_artist_with_space_is_accepted_and_albumartist_wins():
-    c = Catalogue([])
+    c = Catalogue(["ALBUMARTIST", "ALBUM"])
     assert c.add({"ALBUM": ["A"], "ALBUM ARTIST": ["Spaced"]})
     assert c.add({"ALBUM": ["B"], "ALBUMARTIST": ["Joined"], "ALBUM ARTIST": ["Spaced"]})
     assert c.add({"ALBUM": ["C"], "ALBUMARTIST": [], "ALBUM ARTIST": ["Spaced"]})
@@ -34,7 +34,7 @@ def test_album_artist_with_space_is_accepted_and_albumartist_wins():
 
 
 def test_csv_and_json_output():
-    c = Catalogue(["GENRE"])
+    c = Catalogue(["ALBUMARTIST", "ALBUM", "GENRE"])
     c.add({"ALBUM": ["A"], "ALBUMARTIST": ["B"], "GENRE": ["x", "y"]})
     c.add({"ALBUM": ["C"], "ALBUMARTIST": ["D"]})
     buf = io.StringIO()
@@ -44,8 +44,8 @@ def test_csv_and_json_output():
     buf = io.StringIO()
     c.write_json(buf)
     assert json.loads(buf.getvalue()) == [
-        {"ALBUM": "A", "ALBUMARTIST": "B", "GENRE": ["x", "y"]},
-        {"ALBUM": "C", "ALBUMARTIST": "D"},
+        {"ALBUMARTIST": "B", "ALBUM": "A", "GENRE": ["x", "y"]},
+        {"ALBUMARTIST": "D", "ALBUM": "C"},
     ]
 
 
@@ -65,7 +65,7 @@ def test_catalogue_command_end_to_end(tmp_path, make_flac, make_mp3):
     make_flac(tmp_path / "elsewhere" / "x.flac", ALBUM="Hidden", ALBUMARTIST="Nobody")
     (lib / "link").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
     out, log = tmp_path / "cat.json", tmp_path / "run.log"
-    code = main(["catalogue", str(lib), "--tags", "genre, nosuch", "--format", "json",
+    code = main(["catalogue", str(lib), "--tags", "albumartist, album, genre, nosuch", "--format", "json",
                  "--output", str(out), "--log", str(log)])
     assert code == 1  # bad.flac could not be read
     assert json.loads(out.read_text()) == [
@@ -110,3 +110,51 @@ def test_start_message_goes_to_stderr_not_into_the_catalogue(tmp_path, make_flac
     out, err = capsys.readouterr()
     assert out == "ALBUMARTIST,ALBUM\nB,A\n"
     assert err.startswith("Generating catalogue...")
+
+
+def _rows(c):
+    buf = io.StringIO()
+    c.write_csv(buf)
+    return list(csv.reader(io.StringIO(buf.getvalue())))
+
+
+def _tracks(c):
+    c.add({"ALBUM": ["Z"], "ALBUMARTIST": ["Adams"], "DATE": ["2001"], "GENRE": ["Rock"]})
+    c.add({"ALBUM": ["a"], "ALBUMARTIST": ["Zed"], "DATE": ["1999"], "GENRE": ["Pop"]})
+    c.add({"ALBUM": ["M"], "ALBUMARTIST": ["Adams"], "DATE": ["2001"], "GENRE": ["Jazz"]})
+
+
+def test_rows_are_sorted_by_the_columns_in_the_order_given():
+    c = Catalogue(["ALBUMARTIST", "ALBUM"])
+    _tracks(c)
+    assert [r[:2] for r in _rows(c)[1:]] == [["Adams", "M"], ["Adams", "Z"], ["Zed", "a"]]
+    c = Catalogue(["ALBUM", "ALBUMARTIST"])
+    _tracks(c)
+    assert _rows(c) == [["ALBUM", "ALBUMARTIST"], ["a", "Zed"], ["M", "Adams"], ["Z", "Adams"]]
+    c = Catalogue(["DATE", "GENRE", "ALBUM"])
+    _tracks(c)
+    assert _rows(c) == [["DATE", "GENRE", "ALBUM"], ["1999", "Pop", "a"], ["2001", "Jazz", "M"], ["2001", "Rock", "Z"]]
+
+
+def test_columns_need_not_include_album_or_albumartist():
+    c = Catalogue(["GENRE"])
+    _tracks(c)
+    assert c.add({"ALBUM": ["only album"]}) is False  # still needs both to count as an album
+    assert _rows(c) == [["GENRE"], ["Jazz"], ["Pop"], ["Rock"]]  # one row per album, sorted by GENRE
+    assert len(c) == 3
+
+
+def test_tags_option_replaces_the_default_columns_and_orders_the_output(tmp_path, make_flac, make_mp3, capsys):
+    lib = _library(tmp_path, make_flac, make_mp3)
+    (lib / "two" / "bad.flac").unlink()
+    assert main(["catalogue", str(lib), "--tags", "album,genre", "--log", str(tmp_path / "l.log")]) == 0
+    assert capsys.readouterr().out == "ALBUM,GENRE\nArrival,\nRumours,Pop | Rock\n"
+    assert main(["catalogue", str(lib), "--tags", " , ", "--log", str(tmp_path / "l.log")]) == 2
+
+
+def test_help_describes_tags_as_columns_and_sort_order(capsys):
+    import pytest
+    with pytest.raises(SystemExit):
+        main(["catalogue", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "this order" in out and "sorted" in out and "ALBUMARTIST,ALBUM" in out
