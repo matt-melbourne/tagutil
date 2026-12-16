@@ -71,7 +71,7 @@ def test_several_directories_are_processed_in_both_modes(tmp_path, make_flac, ca
     rules = tmp_path / "r.txt"
     rules.write_text("@COMPOSER=x\n=COMPOSER=y\n")
     assert main(["catalogue", str(a), str(b), "--log", str(tmp_path / "c.log")]) == 0
-    assert capsys.readouterr().out == "ALBUM,ALBUMARTIST\nA1,P\nB1,Q\n"
+    assert capsys.readouterr().out == "ALBUMARTIST,ALBUM\nP,A1\nQ,B1\n"
     bk = tmp_path / "bk"
     assert main(["update", str(a), str(b), "--rules", str(rules), "--backup", "--backup-dir", str(bk),
                  "--log", str(tmp_path / "u.log")]) == 0
@@ -98,7 +98,7 @@ def test_overlapping_directories_are_scanned_once(tmp_path, make_flac, capsys):
     assert records[-1]["files"] == 2 and records[-1]["changed"] == 2  # each file once
     assert "scanned once" in capsys.readouterr().err
     assert main(["catalogue", str(top), str(top / "rock"), "--log", str(tmp_path / "c.log")]) == 0
-    assert capsys.readouterr().out == "ALBUM,ALBUMARTIST\nJ,P\nR,Q\n"
+    assert capsys.readouterr().out == "ALBUMARTIST,ALBUM\nP,J\nQ,R\n"
 
 
 def test_overlap_is_judged_by_path_components_not_name_prefixes():

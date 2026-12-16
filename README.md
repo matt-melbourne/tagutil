@@ -130,7 +130,7 @@ Things to know:
 tagutil catalogue /music --tags genre,date --format json --output catalogue.json
 ```
 
-One entry per unique ALBUM and ALBUMARTIST pair, sorted by album artist then album (case-insensitive). `--tags` adds tags to the default ALBUM and ALBUMARTIST. Differing values across tracks are all listed (joined with ` | ` in CSV, an array in JSON). Files with no ALBUM or ALBUMARTIST are left out and logged as `missing-album-tags`.
+One entry per unique ALBUM and ALBUMARTIST pair, sorted by album artist then album (case-insensitive). Columns are ALBUMARTIST, ALBUM, then the tags from `--tags`. Differing values across tracks are all listed (joined with ` | ` in CSV, an array in JSON). Files with no ALBUM or ALBUMARTIST are left out and logged as `missing-album-tags`.
 
 Options: `--tags LIST`, `--format csv|json`, `--output FILE` (default standard output), `--tag-map FILE`, `--log FILE` or `--no-log`.
 

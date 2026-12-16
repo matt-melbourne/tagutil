@@ -40,7 +40,7 @@ def test_csv_and_json_output():
     buf = io.StringIO()
     c.write_csv(buf)
     rows = list(csv.reader(io.StringIO(buf.getvalue())))
-    assert rows == [["ALBUM", "ALBUMARTIST", "GENRE"], ["A", "B", "x | y"], ["C", "D", ""]]
+    assert rows == [["ALBUMARTIST", "ALBUM", "GENRE"], ["B", "A", "x | y"], ["D", "C", ""]]
     buf = io.StringIO()
     c.write_json(buf)
     assert json.loads(buf.getvalue()) == [
@@ -84,7 +84,7 @@ def test_catalogue_exit_codes_and_no_file_changes(tmp_path, make_flac, make_mp3,
     (lib / "two" / "bad.flac").unlink()
     before.pop(lib / "two" / "bad.flac")
     assert main(["catalogue", str(lib), "--log", str(tmp_path / "l.log")]) == 0
-    assert capsys.readouterr().out.startswith("ALBUM,ALBUMARTIST\n")
+    assert capsys.readouterr().out.startswith("ALBUMARTIST,ALBUM\n")
     assert {p: p.read_bytes() for p in lib.rglob("*") if p.is_file()} == before
     assert main(["catalogue", str(tmp_path / "missing"), "--log", str(tmp_path / "l.log")]) == 2
 

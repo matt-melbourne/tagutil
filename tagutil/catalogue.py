@@ -5,7 +5,7 @@ import csv
 import json
 
 JOIN = " | "  # separates several values in one CSV cell, and in the identity fields
-IDENTITY = ("ALBUM", "ALBUMARTIST")
+IDENTITY = ("ALBUMARTIST", "ALBUM")  # column order, matching the sort order
 # Some files spell the album artist tag with a space. Checked in this order; the first one
 # with a value wins, so ALBUMARTIST takes priority when a file has both.
 ALBUM_ARTIST_NAMES = ("ALBUMARTIST", "ALBUM ARTIST")
@@ -38,7 +38,7 @@ class Catalogue:
         Tags an album does not have are left out of its entry."""
         out = []
         for (album, artist), found in self._albums.items():
-            entry = {"ALBUM": JOIN.join(album), "ALBUMARTIST": JOIN.join(artist)}
+            entry = {"ALBUMARTIST": JOIN.join(artist), "ALBUM": JOIN.join(album)}
             for name in self.extra_tags:
                 if name in found:
                     entry[name] = sorted(found[name], key=lambda v: (v.casefold(), v))
@@ -58,7 +58,7 @@ class Catalogue:
         writer.writerow(list(IDENTITY) + self.extra_tags)
         for e in self.entries():
             writer.writerow(
-                [e["ALBUM"], e["ALBUMARTIST"]]
+                [e["ALBUMARTIST"], e["ALBUM"]]
                 + [JOIN.join(e.get(name, [])) for name in self.extra_tags]
             )
 
