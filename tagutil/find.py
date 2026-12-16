@@ -1,7 +1,8 @@
 """Find files by tag: which have TAG=value or any value of TAG, and which have no TAG (SPEC FR-19).
 
 Read-only. Matching is exact and case-sensitive, as for rules, and a multi-valued tag
-matches if any of its values is the one asked for.
+matches if any of its values is the one asked for. `ignore_case` makes the value comparison
+case-insensitive (tag names always are).
 """
 from __future__ import annotations
 
@@ -31,9 +32,10 @@ def parse_missing(text: str) -> str:
 
 
 class Finder:
-    def __init__(self, has: list[tuple[str, str | None]], missing: list[str]):
+    def __init__(self, has: list[tuple[str, str | None]], missing: list[str], ignore_case: bool = False):
         self.has = has
         self.missing = missing
+        self.ignore_case = ignore_case
 
     def check(self, tags: dict[str, list[str]]) -> list[str]:
         """Which of the conditions this file meets, as labels: 'TAG=value', 'has TAG' or 'no TAG'."""
@@ -42,10 +44,17 @@ class Finder:
             if value is None:
                 if tags.get(tag):
                     found.append(f"has {tag}")
-            elif value in tags.get(tag, ()):
+            elif self._has_value(tags.get(tag, ()), value):
                 found.append(f"{tag}={value}")
         found += [f"no {tag}" for tag in self.missing if not tags.get(tag)]
         return found
+
+
+    def _has_value(self, values, wanted: str) -> bool:
+        if self.ignore_case:
+            wanted = wanted.casefold()
+            return any(v.casefold() == wanted for v in values)
+        return wanted in values
 
 
 class Results:

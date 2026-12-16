@@ -182,6 +182,7 @@ tagutil find /music --missing albumartist --format csv --output no-artist.csv
 ```
 
 - `--has TAG=VALUE`: the value must match exactly and case-sensitively, as in rules. A multi-valued tag matches if any of its values does. Can be repeated.
+- `--ignore-case`: compare the `VALUE` in `--has TAG=VALUE` without regard to case, so `--has album="fly away" --ignore-case` finds `Fly Away`. Whole values are still compared, not parts of them. Tag names never matter.
 - `--has TAG` (no value): the file has at least one value for that tag. It is the opposite of `--missing TAG`, so the two lists together cover every readable file.
 - `--missing TAG`: the file has no value for that tag. Can be repeated. Tag names are not case-sensitive (`composer` is `COMPOSER`) but `ALBUM ARTIST` and `ALBUMARTIST` are different tags.
 - With both, a file is listed if it meets any condition, and once only.

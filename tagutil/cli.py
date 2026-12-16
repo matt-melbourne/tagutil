@@ -98,6 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "or, with just TAG, files that have any value for it. Can be repeated")
     fd.add_argument("--missing", action="append", default=[], metavar="TAG",
                     help="list files that have no value for TAG. Can be repeated. With --has and --missing together, a file is listed if it meets any of them")
+    fd.add_argument("--ignore-case", action="store_true",
+                    help="compare the VALUE in --has TAG=VALUE without regard to case (tag names never matter)")
     fd.add_argument("--format", choices=["txt", "csv", "json"], default="txt",
                     help="txt is one path per line (default); csv and json add which condition(s) each file met (TAG=value, has TAG, no TAG)")
     fd.add_argument("--output", metavar="FILE", help="output file (default: standard output)")
@@ -434,7 +436,7 @@ def cmd_find(args) -> int:
     _note_dropped(dropped)
     try:
         tagmap = load_tagmap(args.tag_map)
-        finder = Finder([parse_has(h) for h in args.has], [parse_missing(m) for m in args.missing])
+        finder = Finder([parse_has(h) for h in args.has], [parse_missing(m) for m in args.missing], args.ignore_case)
     except TagMapError as exc:
         return _fail(str(exc))
     except FindError as exc:
@@ -452,6 +454,7 @@ def cmd_find(args) -> int:
             overlapping_skipped=dropped,
             has=args.has,
             missing=args.missing,
+            ignore_case=args.ignore_case,
             format=args.format,
         )
     except OSError as exc:

@@ -19,6 +19,16 @@ def test_check_reports_each_condition_met():
     assert any_.check({"GENRE": ["Rock"]}) == [] and any_.check({"COMPOSER": []}) == []
 
 
+def test_ignore_case_applies_to_the_value_only():
+    t = {"ALBUM": ["Fly Away"]}
+    assert Finder([("ALBUM", "fly away")], []).check(t) == []
+    assert Finder([("ALBUM", "fly away")], [], ignore_case=True).check(t) == ["ALBUM=fly away"]
+    assert Finder([("ALBUM", "FLY AWAY")], [], ignore_case=True).check({"ALBUM": ["x", "Fly Away"]})
+    assert Finder([("ALBUM", "fly away")], [], ignore_case=True).check({"ALBUM": ["Fly Away!"]}) == []  # not a substring match
+    assert Finder([], ["ALBUM"], ignore_case=True).check(t) == []  # --missing and --has TAG unaffected
+    assert Finder([("ALBUM", None)], [], ignore_case=True).check(t) == ["has ALBUM"]
+
+
 def test_parsing():
     assert parse_has("genre=Rock=Roll") == ("GENRE", "Rock=Roll")
     assert parse_has("genre") == ("GENRE", None)
@@ -113,3 +123,10 @@ def test_usage_errors(tmp_path, lib, capsys):
     assert exc.value.code == 2
     assert main(["find", str(lib), "--has", "genre="]) == 2
     assert main(["find", str(tmp_path / "nope"), "--missing", "x"]) == 2
+
+
+def test_ignore_case_option_on_the_command_line(tmp_path, lib, capsys):
+    _, out = run(tmp_path, lib, capsys, "--has", "genre=rock")
+    assert out == []
+    _, out = run(tmp_path, lib, capsys, "--has", "genre=rock", "--ignore-case")
+    assert names(out) == ["rock.flac", "rock_nocomposer.flac"]
