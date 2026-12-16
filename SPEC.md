@@ -294,6 +294,7 @@ Smaller details:
 | 2026-12-14 | Catalogue sorted by ALBUMARTIST then ALBUM, alphabetically and case-insensitively; may change | Owner decision |
 | 2026-12-16 | Catalogue columns (CSV) and keys (JSON) are ordered ALBUMARTIST, ALBUM, then the listed tags, matching the sort order | Owner request |
 | 2026-12-17 | Catalogue `--tags` is the ordered list of columns and also the sort order, default `ALBUMARTIST,ALBUM`; it replaces the default rather than adding to it, so ALBUM and ALBUMARTIST need not be listed. Album identity stays the ALBUM and ALBUMARTIST pair, so a row is still one album. Supersedes the 2026-12-16 column-order entry | Owner request |
+| 2026-12-17 | Dry run: an unwritable file that would change is still an `error`, but its `change` records are logged too (with `writable: false`); untouched files are not flagged | Owner request |
 | 2026-12-14 | Rules act only on the matching value of a multi-valued tag; not first-value-only and not an error | Suggested default, accepted by owner |
 | 2026-12-14 | ID3 version is never changed (no v2.3 to v2.4 upgrade); multi-value results on a v2.3 file are logged as an error and the file is left unmodified | Owner decision |
 | 2026-12-14 | The tag mapping lives in a separate file, with a shipped default and a `--tag-map` override; composite cases stay in code | Suggested design, accepted by owner |
@@ -389,7 +390,7 @@ MOOD,,TMOO,
 - A user text frame (`TXXX`) whose description is the name of a mapped tag, such as `TXXX:CONDUCTOR`, is merged into that tag when it is read. When that tag is written, its values go into the mapped frame (`TPE3`) and the `TXXX` frame is removed.
 - ORIGINALDATE in ID3v2.3 can only be `YYYY` (TORY). Several values in a number or total tag are refused.
 - DATE in ID3v2.3: TYER and TDAT are rewritten and any TIME frame is removed.
-- Before any write the file must be writable. After a write the file is read back, and if any changed tag differs from the expected values an `error` is logged.
+- Before any write the file must be writable. In a dry run a file that changes but is not writable is logged as an `error` (so a dry run predicts the real run, which would fail on it) and its `change` records are still written, each with `"writable": false`, so you can see which tags would change if it were writable. Files the rules do not change are never flagged, writable or not. After a write the file is read back, and if any changed tag differs from the expected values an `error` is logged.
 - A modified file gets a new modification time unless `--preserve-mtime` is given.
 
 ### Mapping notes (from MinimServer)

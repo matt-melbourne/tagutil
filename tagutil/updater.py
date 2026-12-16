@@ -53,6 +53,12 @@ class Updater:
             if why:
                 return self.error(path, why)
         if not os.access(path, os.W_OK):
+            if self.dry_run:
+                # A real run would fail on this file. Still say which tags would have changed.
+                self.error(path, "file is not writable; a real run would fail. The tag changes below are those that would be made if it were writable")
+                for c in changes:
+                    self.log.write("change", path=path, tag=c.tag, old=c.old, new=c.new, writable=False)
+                return
             return self.error(path, "file is not writable")
 
         if not self.dry_run:

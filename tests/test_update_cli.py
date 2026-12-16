@@ -105,3 +105,31 @@ def test_overlap_is_judged_by_path_components_not_name_prefixes():
     from tagutil.cli import _drop_overlaps
     assert _drop_overlaps(["/m/jazz", "/m/jazz2", "/m"]) == (["/m"], ["/m/jazz", "/m/jazz2"])
     assert _drop_overlaps(["/m/jazz", "/m/jazz2"]) == (["/m/jazz", "/m/jazz2"], [])
+
+
+def test_dry_run_reports_changes_for_unwritable_files_and_ignores_untouched_ones(tmp_path, make_flac, monkeypatch):
+    import json
+    import os
+    lib = tmp_path / "lib"
+    make_flac(lib / "ro.flac", COMPOSER="Bach, Johann Sebastian")
+    make_flac(lib / "ro_untouched.flac", COMPOSER="Mozart")
+    make_flac(lib / "rw.flac", COMPOSER="Bach, Johann Sebastian")
+    real_access = os.access
+    monkeypatch.setattr("tagutil.updater.os.access",
+                        lambda p, mode: False if os.path.basename(str(p)).startswith("ro") else real_access(p, mode))
+    rules = tmp_path / "r.rules"
+    rules.write_text("@COMPOSER=Bach, Johann Sebastian\n=COMPOSER=Johann Sebastian Bach\n")
+    log = tmp_path / "l.log"
+    assert main(["update", str(lib), "--rules", str(rules), "--dry-run", "--log", str(log)]) == 1
+    records = [json.loads(line) for line in log.read_text().splitlines()]
+    name = lambda r: r["path"].split("/")[-1]
+    changes = {name(r): r for r in records if r["type"] == "change"}
+    assert set(changes) == {"ro.flac", "rw.flac"}
+    assert changes["ro.flac"]["new"] == ["Johann Sebastian Bach"] and changes["ro.flac"]["writable"] is False
+    assert "writable" not in changes["rw.flac"]
+    errors = [r for r in records if r["type"] == "error"]
+    assert [name(e) for e in errors] == ["ro.flac"] and "not writable" in errors[0]["message"]  # untouched file not flagged
+    # a real run still refuses and changes nothing
+    assert main(["update", str(lib), "--rules", str(rules), "--log", str(tmp_path / "l2.log")]) == 1
+    real = [json.loads(line) for line in (tmp_path / "l2.log").read_text().splitlines()]
+    assert not any(r["type"] == "change" and name(r) == "ro.flac" for r in real)
