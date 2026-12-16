@@ -59,9 +59,33 @@ def test_compilation_sample_changes_tags():
     assert rs.apply(result)[0] == []
 
 
-def test_album_artist_with_space_is_read_as_albumartist_in_rules():
-    text = "@ALBUM ARTIST=VA\n&album artist=VA\n=ALBUM ARTIST=Various Artists\n"
-    (g,) = parse_rules_text(text)
-    assert g.tag == "ALBUMARTIST"
-    assert g.sections[0].filters[0].tag == "ALBUMARTIST"
-    assert g.sections[0].updates[0].tag == "ALBUMARTIST"
+def test_album_artist_and_albumartist_are_separate_tags_in_rules():
+    rs = RuleSet(parse_rules_text("@ALBUM ARTIST=VA\n=ALBUM ARTIST=Various Artists\n"))
+    (g,) = parse_rules_text("@ALBUM ARTIST=VA\n=ALBUM ARTIST=Various Artists\n")
+    assert g.tag == "ALBUM ARTIST"
+    assert rs.apply({"ALBUM ARTIST": ["VA"]})[1] == {"ALBUM ARTIST": ["Various Artists"]}
+    assert rs.apply({"ALBUMARTIST": ["VA"]})[0] == []  # the other spelling is not matched
+    both = {"ALBUMARTIST": ["VA"], "ALBUM ARTIST": ["VA"]}
+    assert rs.apply(both)[1] == {"ALBUMARTIST": ["VA"], "ALBUM ARTIST": ["Various Artists"]}
+
+
+def test_flac_album_artist_rule_updates_only_that_tag(tmp_path, make_flac):
+    from mutagen.flac import FLAC
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", **{"ALBUM ARTIST": "VA"})
+    rules = tmp_path / "r.rules"
+    rules.write_text("@ALBUM ARTIST=VA\n=ALBUM ARTIST=Various Artists\n")
+    assert main(["update", str(lib), "--rules", str(rules), "--log", str(tmp_path / "l.log")]) == 0
+    tags = FLAC(lib / "a.flac")
+    assert tags["ALBUM ARTIST"] == ["Various Artists"] and "ALBUMARTIST" not in tags
+
+
+def test_mp3_album_artist_rule_updates_the_txxx_frame(tmp_path, make_mp3):
+    from mutagen.id3 import ID3, TXXX
+    lib = tmp_path / "lib"
+    make_mp3(lib / "a.mp3", extra=[TXXX(encoding=3, desc="ALBUM ARTIST", text=["VA"])])
+    rules = tmp_path / "r.rules"
+    rules.write_text("@ALBUM ARTIST=VA\n=ALBUM ARTIST=Various Artists\n")
+    assert main(["update", str(lib), "--rules", str(rules), "--log", str(tmp_path / "l.log")]) == 0
+    frames = ID3(lib / "a.mp3")
+    assert frames["TXXX:ALBUM ARTIST"].text == ["Various Artists"] and "TPE2" not in frames
