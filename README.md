@@ -138,6 +138,16 @@ Any other line, including a blank one, ends the group. Example:
 =ALBUM=Greatest Hits - Robbie Williams
 ```
 
+Comments: there is no special comment syntax, but any line that does not start with `@`, `&`, `=`, `-`, `+` or `~` is ignored, so start a line with `#` to comment it out. A line like that also ends the current group, so comment out a whole group (every one of its lines), or lines at the end of a group. Commenting out a line in the middle, or only the `@` line, leaves the update lines after it without a group, which is an error and stops the run before anything is changed. A comment cannot follow a rule on the same line, because everything after the first `=` is part of the value.
+
+```
+#@COMPOSER=J. S. Bach
+#=COMPOSER=Johann Sebastian Bach
+
+@GENRE=classical
+=GENRE=Classical
+```
+
 Things to know:
 
 - Matching is exact and case-sensitive, and is done against the tags as read from the file, never against the result of an earlier group.
