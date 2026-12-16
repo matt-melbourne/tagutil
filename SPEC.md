@@ -122,6 +122,7 @@ The rules file follows MinimServer's tag update file format (https://minimserver
 - An `@` line that follows update lines starts a new group, even without a blank line between them.
 - A `&` line after updates is an error in a simple group, because only a group whose first line after the `@` lines is `&` is a filter group.
 - Any tag name that starts with `#` is rejected as an unsupported special tag.
+- Comments: there is no comment syntax (MinimServer has none). A line that starts with none of the instruction characters is ignored, so a line starting with `#` acts as a comment. Such a line also ends the current group, which has two consequences: a group is commented out by commenting out every one of its lines (or lines at the end of it), and commenting out a line in the middle of a group, or only its `@` line, leaves the update lines after it without a group, which is an error (`'<kind>' line without a preceding '@' line`, or a group with no updates) and stops the run before anything is modified (exit 2). A comment cannot follow a rule on the same line, because everything after the first `=` is the value. This is how the parser behaves today, not a separate feature, so adding real comment syntax later would need a decision here.
 - Every problem is reported as `file:line: message`, at most one per group, and any problem stops the run before anything is modified (exit code 2).
 
 ### Semantics
