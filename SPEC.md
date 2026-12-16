@@ -55,6 +55,7 @@ A batch editor for metadata tags in music files (primarily FLAC and MP3). It app
 | FR-16 | `extract` mode lists the distinct values of one or more tags, with the number of files carrying each | `tagutil extract DIR --tags genre,date` gives one row per tag and distinct value with a count; modifies no files |
 | FR-17 | `clean` mode removes non-audio files (thumbnails, index files) whose names match a patterns file | Dry run by default: matching files are only logged. With `--delete` they are deleted. FLAC and MP3 files, symlinks, directories and the run log are never deleted |
 | FR-18 | `standardise` mode moves the legacy `ALBUM ARTIST` tag to ALBUMARTIST | See "Standardise mode (FR-18)". Same safety as `update`: backup option, dry run, read-back verification, only changed files written |
+| FR-19 | `find` mode lists files that have a given TAG=value or any value of TAG, and files that have no value for a tag | `tagutil find DIR --has TAG[=VALUE] --missing TAG`; exact, case-sensitive match; modifies no files |
 | FR-10 | Generate a catalogue of all albums, with a configurable output and a user-specified tag list | Each album (ALBUM and ALBUMARTIST pair) appears once with the tags in the list; tags that do not exist for an album are ignored for that album |
 
 ## 6. Album Catalogue
@@ -86,6 +87,12 @@ The catalogue output is configurable.
 - `tagutil standardise <dirs> [--dry-run] [--backup --backup-dir DIR] [--backup-mode] [--preserve-mtime] [--log] [--tag-map]`. A fixed transformation (`tagutil/standardise.py`) run through the same pipeline as `update`, so it has the same backup, dry-run, logging, read-back verification and exit codes.
 - Only `ALBUM ARTIST`: its values become ALBUMARTIST and `ALBUM ARTIST` is removed. Both present with the same set of values: `ALBUM ARTIST` is removed. Both present with different values: the file is left untouched and logged as an `error`. No `ALBUM ARTIST`: not touched. Running it again changes nothing.
 - On MP3 the change is the `TXXX:ALBUM ARTIST` frame removed and TPE2 written; the ID3 version is not changed. Rules and the catalogue are unaffected (rules match names exactly; the catalogue falls back from ALBUMARTIST to `ALBUM ARTIST`).
+
+### Find mode (FR-19)
+- `tagutil find <dirs> [--has TAG[=VALUE]]... [--missing TAG]... [--format txt|csv|json] [--output FILE] [--tag-map FILE] [--log FILE | --no-log]`. At least one `--has` or `--missing` is required (usage error, exit 2). Both options can be repeated. Implemented in `tagutil/find.py`.
+- `--has TAG=VALUE`: the file has that exact value for TAG (case-sensitive, as for rules; a multi-valued tag matches if any value does). The value may not be empty (`--has TAG=` is an error). `--has TAG` with no `=` matches any file that has at least one value for TAG, and is the exact opposite of `--missing TAG`. `--missing TAG`: the file has no value for TAG. Tag names are upper-cased; there is no alias between `ALBUM ARTIST` and ALBUMARTIST (exact names, as for rules).
+- With several conditions a file is listed if it meets any of them, once only. `csv` and `json` give a `matched` field listing the conditions it met (`TAG=value`, `has TAG`, `no TAG`); `txt` (default) is one path per line.
+- Results are written as they are found, so the result list is never held in memory. A file whose tags cannot be read is logged as an `error` and not listed (it is not reported as missing the tag). No match is not an error. Modifies no files; uses the same scanner as the other modes. Log, `--no-log`, start line and 1000-file progress as for `extract`.
 
 ### Clean mode (FR-17)
 - Patterns file (required, `--patterns`): one pattern per line, UTF-8. Blank lines and lines starting with `#` are ignored and surrounding whitespace is stripped. Wildcards `*`, `?` and `[seq]` are allowed. An empty file, an unreadable file or a pattern containing `/` stops the run before anything is touched (exit 2, errors reported as `file:line:`).
@@ -180,6 +187,7 @@ The MinimServer page does not define behaviour when a file has several values fo
   - **Catalogue mode**: generates the album catalogue and modifies no files. Options: tag list, output format, output path (names TBD).
   - **Extract mode**: lists the distinct values of the tags given in `--tags` (one tag or a comma-separated list) with a count of files per value. Options: `--tags`, `--format csv|json|txt`, `--txt-count`, `--output`. Modifies no files.
   - **Standardise mode**: `tagutil standardise <dirs>` moves `ALBUM ARTIST` to ALBUMARTIST (FR-18).
+  - **Find mode**: `tagutil find <dirs> --has TAG[=VALUE] --missing TAG` lists files with a tag or value, or without a tag (FR-19). Modifies no files.
   - **Clean mode**: `tagutil clean <dirs> --patterns FILE [--protect FILE] [--delete]` removes unwanted files such as `Thumbs.db`. Without `--delete` it is a dry run. Modifies no audio file.
   The mode is selected by subcommand: `tagutil update <dirs> --rules FILE ...` and `tagutil catalogue <dirs> --tags ... --format csv|json --output FILE`. `tagutil extract <dirs> --tags ... --format csv|json --output FILE`. Each subcommand accepts only its own options, so for example `--backup` with `catalogue` is a usage error.
 - Inputs: one or more library directories (traversed recursively, symlinks not followed). A directory that lies inside another given directory, or is given twice, is dropped with a note on the console and in the log header (`overlapping_skipped`), so no file is processed twice. Overlap is judged on resolved paths, by whole path components (`/m/jazz2` is not inside `/m/jazz`), plus mode-specific options above.
@@ -211,7 +219,7 @@ Because the tool rewrites user files in bulk, safety needs deciding:
 - Format: JSON Lines, one record per event. The first record is a header stating the run mode (dry-run or real), the rules file and the scanned directories.
 - Record types: `backup` (file path, backup path), `change` (file path, tag, old values, new values, both as lists), `skipped-symlink` (path), `error` (path, message). Dry-run and real runs use the same format. In dry-run, `change` records describe what would change.
 - Console output: a short summary only (counts of files changed, skipped and failed).
-- `catalogue` and `extract` (which modify nothing): the log file is created only if there is something to record (an `error`, `skipped-symlink` or `missing-album-tags` record). A clean run leaves no file, and the console summary says `Log: none (nothing to note)`. `--no-log` (not combinable with `--log`) writes no file at all and instead prints each such record to standard error as `type: path: message`. The directory for `--log` is checked at the start, so an unwritable location still stops the run with exit 2. A directory dropped as overlapping (`overlapping_skipped` in the header) counts as something to record, so it causes a log file, unless `--no-log` is given (the console note still appears). `update`, `standardise` and `clean` always write their log and have no `--no-log`, because the log is their change record and dry-run report.
+- `catalogue`, `extract` and `find` (which modify nothing): the log file is created only if there is something to record (an `error`, `skipped-symlink` or `missing-album-tags` record). A clean run leaves no file, and the console summary says `Log: none (nothing to note)`. `--no-log` (not combinable with `--log`) writes no file at all and instead prints each such record to standard error as `type: path: message`. The directory for `--log` is checked at the start, so an unwritable location still stops the run with exit 2. A directory dropped as overlapping (`overlapping_skipped` in the header) counts as something to record, so it causes a log file, unless `--no-log` is given (the console note still appears). `update`, `standardise` and `clean` always write their log and have no `--no-log`, because the log is their change record and dry-run report.
 
 - File modification times: by default a modified file gets a new modification time, so other applications notice the retag. The `--preserve-mtime` option keeps the original modification time instead. Files that are not modified are never touched.
 - Preserve tags the rules do not touch, including unknown tags: required.
@@ -296,6 +304,7 @@ Smaller details:
 | 2026-12-16 | Catalogue columns (CSV) and keys (JSON) are ordered ALBUMARTIST, ALBUM, then the listed tags, matching the sort order | Owner request |
 | 2026-12-17 | Catalogue `--tags` is the ordered list of columns and also the sort order, default `ALBUMARTIST,ALBUM`; it replaces the default rather than adding to it, so ALBUM and ALBUMARTIST need not be listed. Album identity stays the ALBUM and ALBUMARTIST pair, so a row is still one album. Supersedes the 2026-12-16 column-order entry | Owner request |
 | 2026-12-17 | Dry run: an unwritable file that would change is still an `error`, but its `change` records are logged too (with `writable: false`); untouched files are not flagged | Owner request |
+| 2026-12-17 | Added `find` subcommand (FR-19): `--has TAG[=VALUE]` (no value means any value) and `--missing TAG`, repeatable, a file listed if it meets any; exact case-sensitive match; txt/csv/json output; syntax chosen by me at the owner's invitation | Owner request; syntax to confirm |
 | 2026-12-14 | Rules act only on the matching value of a multi-valued tag; not first-value-only and not an error | Suggested default, accepted by owner |
 | 2026-12-14 | ID3 version is never changed (no v2.3 to v2.4 upgrade); multi-value results on a v2.3 file are logged as an error and the file is left unmodified | Owner decision |
 | 2026-12-14 | The tag mapping lives in a separate file, with a shipped default and a `--tag-map` override; composite cases stay in code | Suggested design, accepted by owner |
@@ -371,7 +380,7 @@ Rules and the catalogue use the FLAC/Vorbis name. For MP3 the tool translates it
 
 ### Mapping file
 - The name-to-frame mapping is data kept in a separate file, not in the script. The tool ships a default mapping file containing the table above, and works with no setup.
-- `--tag-map FILE` (`update`, `standardise`, `catalogue` and `extract`; not `clean`, which reads no tags) overrides or extends the default mapping.
+- `--tag-map FILE` (`update`, `standardise`, `catalogue`, `extract` and `find`; not `clean`, which reads no tags) overrides or extends the default mapping.
 - Format: CSV, read with Python's standard `csv` module (works on every Python 3 version). One row per tag name, with the columns `name,id3v23,id3v24,handler`. A frame list is quoted and comma-separated (e.g. `"TYER,TDAT"`). An empty cell means no frame in that ID3 version. `handler` is empty for simple rows, or names a special handler: `date`, `number` (the part before the slash of a number/total frame), `total` (the part after it), or `rating`.
 - Example rows:
 ```csv

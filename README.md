@@ -4,6 +4,7 @@ A command-line batch tag editor and album catalogue generator for FLAC and MP3 f
 
 - **Update** tags in bulk using rules in [MinimServer's tag update format](https://minimserver.com/ug-other.html#Tag%20update).
 - **Catalogue** every album in a library to CSV or JSON.
+- **Find** files that have a tag (or a given `TAG=value`), or have no value for it.
 - **Extract** the distinct values of chosen tags, with file counts, to spot inconsistencies.
 - **Standardise** the legacy `ALBUM ARTIST` tag to `ALBUMARTIST`, so every file uses one spelling.
 - **Clean** out junk files such as `Thumbs.db` and `.DS_Store`.
@@ -75,6 +76,7 @@ Exactly one mode is chosen per run, by subcommand. Every command takes one or mo
 | `tagutil update DIR... --rules FILE` | Apply a rules file | Yes (unless `--dry-run`) |
 | `tagutil catalogue DIR...` | Write a catalogue of all albums | No |
 | `tagutil extract DIR... --tags LIST` | List distinct tag values with counts | No |
+| `tagutil find DIR... --has TAG[=VALUE]` / `--missing TAG` | List files that have a tag or value, or lack a tag | No |
 | `tagutil standardise DIR...` | Move the legacy `ALBUM ARTIST` tag to `ALBUMARTIST` | Yes (unless `--dry-run`) |
 | `tagutil clean DIR... --patterns FILE` | Remove unwanted non-audio files | Deletes only with `--delete` |
 
@@ -167,6 +169,26 @@ One entry per unique ALBUM and ALBUMARTIST pair. `--tags` is the list of columns
 
 Options: `--tags LIST` (columns and sort order, default `ALBUMARTIST,ALBUM`), `--format csv|json`, `--output FILE` (default standard output), `--tag-map FILE`, `--log FILE` or `--no-log`.
 
+### find
+
+Lists the files that have a tag (or a given value of it), and/or the files that have no value for a tag:
+
+```
+tagutil find /music --has genre=Rock                      # files with GENRE=Rock
+tagutil find /music --has genre                           # files with any GENRE
+tagutil find /music --missing composer                    # files with no COMPOSER
+tagutil find /music --has genre=Rock --missing composer   # either condition
+tagutil find /music --missing albumartist --format csv --output no-artist.csv
+```
+
+- `--has TAG=VALUE`: the value must match exactly and case-sensitively, as in rules. A multi-valued tag matches if any of its values does. Can be repeated.
+- `--has TAG` (no value): the file has at least one value for that tag. It is the opposite of `--missing TAG`, so the two lists together cover every readable file.
+- `--missing TAG`: the file has no value for that tag. Can be repeated. Tag names are not case-sensitive (`composer` is `COMPOSER`) but `ALBUM ARTIST` and `ALBUMARTIST` are different tags.
+- With both, a file is listed if it meets any condition, and once only.
+- `--format txt|csv|json`: `txt` (the default) is one path per line, so it can be piped on. `csv` and `json` add a `matched` field saying which conditions each file met (`GENRE=Rock`, `has GENRE`, `no COMPOSER`).
+- Other options: `--output FILE` (default standard output), `--tag-map FILE`, `--log FILE` or `--no-log`.
+- Results are written as they are found, and no file is modified. A file whose tags cannot be read is logged as an error and is not listed. Finding nothing is not an error (exit 0).
+
 ### extract
 
 ```
@@ -207,7 +229,7 @@ Protected files are never deleted, whatever the patterns say: `*.flac` and `*.mp
 
 ## Supported tags
 
-Rules, the catalogue and `extract` all use FLAC/Vorbis tag names. For MP3, names are translated to ID3 frames through `tagutil/tagmap.csv` (the table in SPEC.md, Appendix A, taken from MinimServer's tag mappings). Frames with no entry appear as `TXXX` tags named after their description, upper-cased. Use `--tag-map FILE` to override or extend the mapping.
+Rules, the catalogue, `find` and `extract` all use FLAC/Vorbis tag names. For MP3, names are translated to ID3 frames through `tagutil/tagmap.csv` (the table in SPEC.md, Appendix A, taken from MinimServer's tag mappings). Frames with no entry appear as `TXXX` tags named after their description, upper-cased. Use `--tag-map FILE` to override or extend the mapping.
 
 MP3 limits (a refused file is left untouched and logged as an error):
 
@@ -219,7 +241,7 @@ MP3 limits (a refused file is left untouched and logged as an error):
 
 ## Run log and exit codes
 
-Every run records events as JSON Lines. `update`, `standardise` and `clean` always write a log. `catalogue` and `extract` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
+Every run records events as JSON Lines. `update`, `standardise` and `clean` always write a log. `catalogue`, `extract` and `find` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
 
 | Exit code | Meaning |
 |---|---|

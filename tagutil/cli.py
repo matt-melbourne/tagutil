@@ -11,6 +11,7 @@ from .backup import Backup, BackupError
 from .engine import RuleSet
 from .standardise import Standardiser
 from .extract import Extract
+from .find import FindError, Finder, Results, parse_has, parse_missing
 from .reader import TagReadError, read_tags
 from .rules import RulesError, parse_rules
 from .runlog import RunLog, default_log_path
@@ -88,6 +89,20 @@ def build_parser() -> argparse.ArgumentParser:
     ext.add_argument("--output", metavar="FILE", help="output file (default: standard output)")
     ext.set_defaults(func=cmd_extract)
 
+    fd = sub.add_parser("find", help="list files that have a tag (or a given TAG=value), and/or files that have no value for a tag; modifies no files")
+    common(fd, log=False)
+    optional_log(fd)
+    tag_map(fd)
+    fd.add_argument("--has", action="append", default=[], metavar="TAG[=VALUE]",
+                    help="list files where TAG has exactly this value (case-sensitive; a multi-valued tag matches if any value does), "
+                         "or, with just TAG, files that have any value for it. Can be repeated")
+    fd.add_argument("--missing", action="append", default=[], metavar="TAG",
+                    help="list files that have no value for TAG. Can be repeated. With --has and --missing together, a file is listed if it meets any of them")
+    fd.add_argument("--format", choices=["txt", "csv", "json"], default="txt",
+                    help="txt is one path per line (default); csv and json add which condition(s) each file met (TAG=value, has TAG, no TAG)")
+    fd.add_argument("--output", metavar="FILE", help="output file (default: standard output)")
+    fd.set_defaults(func=cmd_find)
+
     cl = sub.add_parser("clean", help="remove non-audio files (thumbnails, indexes) named in a patterns file; dry run unless --delete")
     common(cl)
     cl.add_argument("--patterns", required=True, metavar="FILE", help="file of file-name patterns, one per line (* ? [] wildcards, # comments)")
@@ -107,6 +122,8 @@ def main(argv=None) -> int:
             parser.error("--backup requires --backup-dir")
         if args.backup_dir and not args.backup:
             parser.error("--backup-dir requires --backup")
+    if args.command == "find" and not (args.has or args.missing):
+        parser.error("find needs at least one --has TAG[=VALUE] or --missing TAG")
     if args.command == "extract" and args.txt_count and args.format != "txt":
         parser.error("--txt-count requires --format txt")
     return args.func(args)
@@ -402,6 +419,81 @@ def cmd_extract(args) -> int:
 
     print(
         f"{counts['files']} files read, {len(extract)} distinct values, "
+        f"{counts['symlinks']} symlinks skipped, {counts['errors']} errors. "
+        f"Log: {_log_note(log)}",
+        file=sys.stderr,
+    )
+    return EXIT_FILE_ERRORS if counts["errors"] else EXIT_OK
+
+
+def cmd_find(args) -> int:
+    problem = _check_dirs(args.dirs)
+    if problem:
+        return _fail(problem)
+    args.dirs, dropped = _drop_overlaps(args.dirs)
+    _note_dropped(dropped)
+    try:
+        tagmap = load_tagmap(args.tag_map)
+        finder = Finder([parse_has(h) for h in args.has], [parse_missing(m) for m in args.missing])
+    except TagMapError as exc:
+        return _fail(str(exc))
+    except FindError as exc:
+        return _fail(str(exc))
+    if args.output:
+        out_dir = os.path.dirname(os.path.abspath(args.output))
+        if not os.path.isdir(out_dir) or not os.access(out_dir, os.W_OK):
+            return _fail(f"cannot write to {out_dir}")
+    try:
+        log = RunLog(
+            None if args.no_log else (args.log or default_log_path()),
+            lazy=True,
+            mode="find",
+            directories=args.dirs,
+            overlapping_skipped=dropped,
+            has=args.has,
+            missing=args.missing,
+            format=args.format,
+        )
+    except OSError as exc:
+        return _fail(f"cannot write log file: {exc.strerror}")
+    if dropped:
+        log.force()
+
+    counts = {"files": 0, "listed": 0, "symlinks": 0, "errors": 0}
+
+    def on_symlink(path):
+        counts["symlinks"] += 1
+        log.write("skipped-symlink", path=path)
+
+    def on_scan_error(path, exc):
+        counts["errors"] += 1
+        log.write("error", path=path, message=exc.strerror or str(exc))
+
+    out = open(args.output, "w", newline="", encoding="utf-8") if args.output else sys.stdout
+    results = Results(args.format, out)
+    print("Searching...", file=sys.stderr)
+    try:
+        with log:
+            for path in iter_audio_files(args.dirs, on_symlink, on_scan_error):
+                counts["files"] += 1
+                if counts["files"] % PROGRESS_INTERVAL == 0:
+                    print(f"{counts['files']} files processed", file=sys.stderr)
+                try:
+                    tags = read_tags(path, tagmap)
+                except TagReadError as exc:
+                    counts["errors"] += 1
+                    log.write("error", path=path, message=str(exc))
+                    continue
+                matched = finder.check(tags)
+                if matched:
+                    results.add(path, matched)
+            results.close()
+    finally:
+        if args.output:
+            out.close()
+    counts["listed"] = results.count
+    print(
+        f"{counts['files']} files read, {counts['listed']} listed, "
         f"{counts['symlinks']} symlinks skipped, {counts['errors']} errors. "
         f"Log: {_log_note(log)}",
         file=sys.stderr,
