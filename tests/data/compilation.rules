@@ -1,0 +1,29 @@
+@ALBUMARTIST=Various Artists
++COMPILATION=1
+
+@COMPOSER=Beethoven
+@COMPOSER=Beethoven, Ludwig van
+@COMPOSER=Ludwig Van Beethoven
+@COMPOSER=Ludwig van Beethoven realised by Dr. Barry Cooper
+@COMPOSER=Ludwig van Beethoven
+=COMPOSER=Ludwig van Beethoven
++COMPOSERSORT=Beethoven, Ludwig van
+
+@COMPOSER=E.Elgar
+@COMPOSER=Edward Elgar
+@COMPOSER=Elgar
+@COMPOSER=Elgar, Edward
+@COMPOSER=Sir Edward Elgar
+=COMPOSER=Sir Edward Elgar
++COMPOSERSORT=Elgar, Sir Edward
+
+@COMPOSER=Leopold Mozart
+@COMPOSER=Mozart
+@COMPOSER=Mozart, Wolfgang Amadeus
+@COMPOSER=Mozart, Wolfgang Amadeus (1756-1791)
+@COMPOSER=Wolfgang Amadeus Mozart
+=COMPOSER=Wolfgang Amadeus Mozart
++COMPOSERSORT=Mozart, Wolfgang Amadeus
+
+@GENRE=classical
+=GENRE=Classical

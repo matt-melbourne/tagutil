@@ -3,7 +3,7 @@ from pathlib import Path
 
 from tagutil.cli import main
 from tagutil.engine import RuleSet
-from tagutil.rules import parse_rules
+from tagutil.rules import parse_rules, parse_rules_text
 
 SAMPLE = str(Path(__file__).parent / "data" / "composer.rules")
 
@@ -33,3 +33,35 @@ def test_dry_run_on_files(tmp_path, make_flac):
     assert [(c["path"].split("/")[-1], c["old"], c["new"]) for c in changes] == [
         ("a.flac", ["Bach, Johann Sebastian"], ["Johann Sebastian Bach"])
     ]
+
+
+COMPILATION = str(Path(__file__).parent / "data" / "compilation.rules")
+
+
+def test_compilation_sample_parses_into_five_groups():
+    groups = parse_rules(COMPILATION)
+    assert [g.tag for g in groups] == ["ALBUMARTIST", "COMPOSER", "COMPOSER", "COMPOSER", "GENRE"]
+    assert groups[0].sections[0].updates[0].tag == "COMPILATION"
+
+
+def test_compilation_sample_changes_tags():
+    rs = RuleSet(parse_rules(COMPILATION))
+    _, result = rs.apply({
+        "ALBUMARTIST": ["Various Artists"],
+        "COMPOSER": ["Mozart, Wolfgang Amadeus (1756-1791)"],
+        "GENRE": ["classical"],
+    })
+    assert result["COMPILATION"] == ["1"]
+    assert result["COMPOSER"] == ["Wolfgang Amadeus Mozart"]
+    assert result["COMPOSERSORT"] == ["Mozart, Wolfgang Amadeus"]
+    assert result["GENRE"] == ["Classical"]
+    # already-correct values are left alone, so a re-run changes nothing
+    assert rs.apply(result)[0] == []
+
+
+def test_album_artist_with_space_is_read_as_albumartist_in_rules():
+    text = "@ALBUM ARTIST=VA\n&album artist=VA\n=ALBUM ARTIST=Various Artists\n"
+    (g,) = parse_rules_text(text)
+    assert g.tag == "ALBUMARTIST"
+    assert g.sections[0].filters[0].tag == "ALBUMARTIST"
+    assert g.sections[0].updates[0].tag == "ALBUMARTIST"

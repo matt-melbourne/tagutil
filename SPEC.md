@@ -265,6 +265,7 @@ Smaller details:
 | 2026-12-14 | Python command-line script, batch only, no GUI | Owner requirement |
 | 2026-12-14 | FLAC and MP3 are the initial formats | Owner requirement |
 | 2026-12-14 | Rules use MinimServer's tag update file format (`tagUpdate`), applied to files on disk | Owner requirement; confirmed from MinimServer docs |
+| 2026-12-16 | In a rules file, the tag name `ALBUM ARTIST` is read as `ALBUMARTIST` (`TAG_ALIASES` in `rules.py`); file tags are not renamed or aliased | Owner decision |
 | 2026-12-14 | Rule tag names equal the tag names in the files exactly; no mapping | Owner statement |
 | 2026-12-14 | Replicate the whole MinimServer tag update format | Owner requirement |
 | 2026-12-14 | Albums identified by ALBUM and ALBUMARTIST tags | Owner requirement |

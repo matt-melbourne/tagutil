@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 INSTRUCTIONS = "@&=-+"
+# Alternative spellings of a tag name in a rules file, read as the name on the right.
+TAG_ALIASES = {"ALBUM ARTIST": "ALBUMARTIST"}
 
 
 class RulesError(Exception):
@@ -106,6 +108,7 @@ class _Parser:
         """Return (TAG, value or None), or None if the line is malformed."""
         tag, eq, value = rest.partition("=")
         tag = tag.strip().upper()
+        tag = TAG_ALIASES.get(tag, tag)
         if not tag:
             self.error(lineno, f"'{kind}' line has no tag name")
             return None
