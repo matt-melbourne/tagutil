@@ -148,3 +148,21 @@ def test_overlapping_directory_is_logged_in_header(tmp_path, make_flac):
         assert main([cmd, str(lib), str(lib / "sub"), "--tags", "genre", "--log", str(log)]) == 0
         header = json.loads(log.read_text().splitlines()[0])
         assert header["overlapping_skipped"]
+
+
+def test_show_source_in_every_format(tmp_path, make_flac, capsys):
+    a, b = tmp_path / "a.flac", tmp_path / "b.flac"
+    make_flac(a, GENRE=["Rock"])
+    make_flac(b, GENRE=["Rock", "Pop"])
+    base = ["extract", str(tmp_path), "--tags", "genre", "--show-source", "--no-log"]
+    assert main(base + ["--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["GENRE"] == [
+        {"value": "Pop", "count": 1, "files": [str(b)]},
+        {"value": "Rock", "count": 2, "files": [str(a), str(b)]}]
+    assert main(base) == 0
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert rows[0] == ["TAG", "VALUE", "COUNT", "SOURCE"] and len(rows) == 4
+    assert main(base + ["--format", "txt"]) == 0
+    assert capsys.readouterr().out == f"GENRE=Pop\n {b}\nGENRE=Rock\n {a}\n {b}\n"
+    assert main(base + ["--format", "txt", "--txt-count"]) == 0
+    assert capsys.readouterr().out == f"GENRE=Pop [1]\n {b}\nGENRE=Rock [2]\n {a}\n {b}\n"

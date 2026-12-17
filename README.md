@@ -195,9 +195,12 @@ tagutil find /music --missing albumartist --format csv --output no-artist.csv
 ```
 tagutil extract /music --tags genre,date
 tagutil extract /music --tags genre --format txt --txt-count
+tagutil extract /music --tags genre --format txt --show-source
 ```
 
 Lists each distinct value of the given tags with the number of files carrying it. Values are compared exactly, so `Rock` and `rock` are separate rows. Formats: `csv` (`TAG,VALUE,COUNT`), `json`, and `txt` (one `TAG=value` line each, handy as input for rules; `--txt-count` appends ` [n]`).
+
+`--show-source` also lists the files each value was found in. In txt, each `TAG=value` line is followed by one line per file, indented by one space (so it is no longer usable as rules input). CSV gets an extra `SOURCE` column (one row per file) and JSON a `files` list. It keeps all paths in memory, so use it on a narrower tag or folder for a very large library.
 
 Options: `--tags LIST` (required), `--format csv|json|txt`, `--txt-count`, `--output FILE`, `--tag-map FILE`, `--log FILE` or `--no-log`.
 

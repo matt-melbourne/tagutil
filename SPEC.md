@@ -81,6 +81,7 @@ The catalogue output is configurable.
 - Values are compared exactly, so "Rock" and "rock" are separate rows (a quick way to find tagging inconsistencies). Sorted by tag in the order given, then value case-insensitively.
 - Text (`--format txt`): one `TAG=value` line per distinct value, so the output can be turned into rules input. `--txt-count` (txt only; a usage error otherwise) appends ` [count]` to each line. Values containing a newline cannot be represented on one line.
 - CSV columns `TAG,VALUE,COUNT`. JSON `{"GENRE": [{"value": "Rock", "count": 2}]}`. Tag names are case-insensitive on the command line, as for the catalogue. A tag found in no file simply has no rows.
+- `--show-source` adds the file(s) in which each value was found (sorted by path). Text: after each `TAG=value` line (with ` [count]` if `--txt-count`), one line per file, indented by one space; this is no longer usable as rules input. CSV gets a fourth column `SOURCE` with one row per file (COUNT repeats); JSON gets a `"files"` list per value. Unlike plain extract it keeps every path in memory, so on a very large library it uses memory in proportion to the number of tagged files.
 - Files without the tag are not counted. Unreadable files, symlinks and the run log behave as for the catalogue (record `mode: extract`).
 
 ### Standardise mode (FR-18)
@@ -185,7 +186,7 @@ The MinimServer page does not define behaviour when a file has several values fo
 - The tool has two independent modes. Exactly one is chosen per run, and neither depends on the other:
   - **Tag update mode**: applies the rules file to the files. Options: `--rules`, `--dry-run`, `--backup`, `--backup-dir`, `--preserve-mtime`, `--log`.
   - **Catalogue mode**: generates the album catalogue and modifies no files. Options: tag list, output format, output path (names TBD).
-  - **Extract mode**: lists the distinct values of the tags given in `--tags` (one tag or a comma-separated list) with a count of files per value. Options: `--tags`, `--format csv|json|txt`, `--txt-count`, `--output`. Modifies no files.
+  - **Extract mode**: lists the distinct values of the tags given in `--tags` (one tag or a comma-separated list) with a count of files per value. Options: `--tags`, `--format csv|json|txt`, `--txt-count`, `--show-source`, `--output`. Modifies no files.
   - **Standardise mode**: `tagutil standardise <dirs>` moves `ALBUM ARTIST` to ALBUMARTIST (FR-18).
   - **Find mode**: `tagutil find <dirs> --has TAG[=VALUE] --missing TAG` lists files with a tag or value, or without a tag (FR-19). Modifies no files.
   - **Clean mode**: `tagutil clean <dirs> --patterns FILE [--protect FILE] [--delete]` removes unwanted files such as `Thumbs.db`. Without `--delete` it is a dry run. Modifies no audio file.
@@ -323,6 +324,7 @@ Smaller details:
 | 2026-12-14 | Writing built: FLAC and MP3 writers, backups (full and tags), `--preserve-mtime`, read-back verification, `backup` log records. Backups mirror the absolute path, not the path relative to the scanned root. LYRICS is unsupported for MP3 like RATING | Implementation |
 | 2026-12-14 | Python 3.9+ accepted. Backup space is estimated by a dry-run, which sums the sizes of the files that would change | Owner decision |
 | 2026-12-14 | Overlapping or repeated directories are dropped so each file is processed once | Owner decision |
+| 2026-12-17 | `extract --show-source` lists every file for each value (txt: indented one space under the `TAG=value [n]` line); combinable with `--txt-count`. Holds all paths in memory | Owner request and format |
 | 2026-12-14 | Added `extract` subcommand (FR-16), with `--format txt` (`TAG=value` lines) and `--txt-count` (appends `[n]`): distinct tag values with file counts, always showing the count | Owner request; count-always is an assumption to confirm |
 | 2026-12-14 | Added `clean` subcommand (FR-17) with `--patterns` and `--delete`, dry run by default; case-insensitive file-name patterns; protected files (`*.flac`, `*.mp3` always, more can be added with `--protect`) never deleted except `._*` AppleDouble files; no backup of deleted files | Owner request; case-insensitivity is my default, to confirm |
 | 2026-12-14 | `clean`: `--protect` adds to the built-in protected list; protection always overrides delete patterns (no more-specific-pattern override); the `._` AppleDouble exception applies to the built-in list only | Owner decision (the `._` scope is my interpretation) |

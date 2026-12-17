@@ -86,6 +86,8 @@ def build_parser() -> argparse.ArgumentParser:
     ext.add_argument("--format", choices=["csv", "json", "txt"], default="csv",
                      help="txt gives one TAG=value line per value, usable as rules input")
     ext.add_argument("--txt-count", action="store_true", help="with --format txt, append the file count as [n]")
+    ext.add_argument("--show-source", action="store_true",
+                     help="also show each file in which a value was found")
     ext.add_argument("--output", metavar="FILE", help="output file (default: standard output)")
     ext.set_defaults(func=cmd_extract)
 
@@ -383,7 +385,7 @@ def cmd_extract(args) -> int:
     if dropped:
         log.force()  # a dropped overlapping directory is worth noting in the header
 
-    extract = Extract(names)
+    extract = Extract(names, args.show_source)
     counts = {"files": 0, "symlinks": 0, "errors": 0}
 
     def on_symlink(path):
@@ -406,7 +408,7 @@ def cmd_extract(args) -> int:
                 counts["errors"] += 1
                 log.write("error", path=path, message=str(exc))
                 continue
-            extract.add(tags)
+            extract.add(tags, path)
 
         if args.format == "txt":
             def writer(fh):
