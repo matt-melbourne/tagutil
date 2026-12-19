@@ -10,6 +10,7 @@ from .catalogue import DEFAULT_COLUMNS, Catalogue
 from .backup import Backup, BackupError
 from .engine import RuleSet
 from .standardise import Standardiser
+from .edit import Adder, Deleter, EditError, parse_tag_name, parse_where
 from .extract import Extract
 from .find import FindError, Finder, Results, parse_has, parse_missing
 from .reader import TagReadError, read_tags
@@ -78,6 +79,32 @@ def build_parser() -> argparse.ArgumentParser:
     write_options(st)
     st.set_defaults(func=cmd_standardise)
 
+    def scope_options(p):
+        p.add_argument("--where", action="append", default=[], metavar="TAG[=VALUE]",
+                       help="only change files where TAG has exactly this value (a multi-valued tag matches if any value does), "
+                            "or, with just TAG, files that have any value for it. Can be repeated: a file must meet every one. "
+                            "Without --where, every file is changed")
+        p.add_argument("--ignore-case", action="store_true", help="compare values (in --where, and --value when adding or deleting) without regard to case")
+
+    ad = sub.add_parser("add", help="add a tag value to every file (or those matching --where); ALBUM and ALBUMARTIST cannot be changed")
+    common(ad)
+    tag_map(ad)
+    ad.add_argument("--tag", required=True, metavar="TAG", help="tag to add the value to (no wildcards)")
+    ad.add_argument("--value", required=True, metavar="VALUE", help="value to add; skipped if the tag already has it")
+    ad.add_argument("--set", action="store_true", help="make VALUE the tag's only value, replacing any others (default: add it alongside them)")
+    scope_options(ad)
+    write_options(ad)
+    ad.set_defaults(func=cmd_add)
+
+    de = sub.add_parser("delete", help="delete a tag, or one value of it, from every file (or those matching --where); ALBUM and ALBUMARTIST cannot be changed")
+    common(de)
+    tag_map(de)
+    de.add_argument("--tag", required=True, metavar="TAG", help="tag to delete; * ? [] wildcards allowed (protected tags are never matched by them)")
+    de.add_argument("--value", metavar="VALUE", help="delete only this value (other values are kept); without it every value, so the whole tag, is deleted")
+    scope_options(de)
+    write_options(de)
+    de.set_defaults(func=cmd_delete)
+
     ext = sub.add_parser("extract", help="list the distinct values of tags with their file counts; modifies no files")
     common(ext, log=False)
     optional_log(ext)
@@ -119,7 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command in ("update", "standardise"):
+    if args.command in ("update", "standardise", "add", "delete"):
         if args.backup and args.dry_run:
             parser.error("--backup cannot be used with --dry-run")
         if args.backup and not args.backup_dir:
@@ -210,8 +237,42 @@ def cmd_standardise(args) -> int:
     return _run_updater(args, Standardiser(), tagmap, dropped, "standardise")
 
 
+def _cmd_edit(args, build) -> int:
+    problem = _check_dirs(args.dirs)
+    if problem:
+        return _fail(problem)
+    args.dirs, dropped = _drop_overlaps(args.dirs)
+    _note_dropped(dropped)
+    try:
+        tagmap = load_tagmap(args.tag_map)
+        where = [parse_where(w) for w in args.where]
+        editor = build(where)
+    except (TagMapError, EditError) as exc:
+        return _fail(str(exc))
+    header = {"tag": editor.tag, "value": editor.value, "where": args.where, "ignore_case": args.ignore_case}
+    return _run_updater(args, editor, tagmap, dropped, args.command, **header)
+
+
+def cmd_add(args) -> int:
+    def build(where):
+        tag = parse_tag_name(args.tag, wildcards=False)
+        if args.value == "":
+            raise EditError("--value must not be empty")
+        return Adder(tag, args.value, args.set, where, args.ignore_case)
+    return _cmd_edit(args, build)
+
+
+def cmd_delete(args) -> int:
+    def build(where):
+        tag = parse_tag_name(args.tag, wildcards=True)
+        if args.value == "":
+            raise EditError("--value must not be empty")
+        return Deleter(tag, args.value, where, args.ignore_case)
+    return _cmd_edit(args, build)
+
+
 def _run_updater(args, ruleset, tagmap, dropped, mode, **header) -> int:
-    """Shared by update and standardise: back up, apply, write, verify and log, file by file."""
+    """Shared by update, standardise, add and delete: back up, apply, write, verify and log, file by file."""
     backup = None
     if args.backup:
         try:
@@ -243,7 +304,7 @@ def _run_updater(args, ruleset, tagmap, dropped, mode, **header) -> int:
         counts.errors += 1
         log.write("error", path=path, message=exc.strerror or str(exc))
 
-    label = {"update": "Updating tags", "standardise": "Standardising tags"}[mode]
+    label = {"update": "Updating tags", "standardise": "Standardising tags", "add": "Adding tag values", "delete": "Deleting tags"}[mode]
     print(f"{label}{' (dry run)' if args.dry_run else ''}...", file=sys.stderr)
     with log:
         for path in iter_audio_files(args.dirs, on_symlink, on_scan_error):

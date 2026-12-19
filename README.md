@@ -7,6 +7,7 @@ A command-line batch tag editor and album catalogue generator for FLAC and MP3 f
 - **Find** files that have a tag (or a given `TAG=value`), or have no value for it.
 - **Extract** the distinct values of chosen tags, with file counts, to spot inconsistencies.
 - **Standardise** the legacy `ALBUM ARTIST` tag to `ALBUMARTIST`.
+- **Add** or **delete** a tag (or one value of it) across files, optionally only where another tag matches.
 - **Clean** out junk files such as `Thumbs.db` and `.DS_Store`.
 
 It is built for large libraries (over 1 TB): files are processed one at a time, only tag data is read, and unchanged files are never rewritten. It is not a GUI and does not decode, transcode or edit audio.
@@ -17,8 +18,8 @@ It is built for large libraries (over 1 TB): files are processed one at a time, 
 
 Before running it on a library you care about:
 
-- **Back up first.** Copy your files, or use `--backup --backup-dir DIR` with `update` and `standardise`. `clean --delete` does not back up what it deletes.
-- **Dry run first.** Use `--dry-run` (for `update` and `standardise`) or leave out `--delete` (for `clean`), then read the run log.
+- **Back up first.** Copy your files, or use `--backup --backup-dir DIR` with `update`, `standardise`, `add` and `delete`. `clean --delete` does not back up what it deletes.
+- **Dry run first.** Use `--dry-run` (for `update`, `standardise`, `add` and `delete`) or leave out `--delete` (for `clean`), then read the run log.
 - **Try a small test folder** of copies before pointing it at the whole library.
 - **Check the results** in your player or tag editor before you delete your backups.
 
@@ -78,6 +79,8 @@ Exactly one mode is chosen per run, by subcommand. Every command takes one or mo
 | `tagutil extract DIR... --tags LIST` | List distinct tag values with counts | No |
 | `tagutil find DIR... --has TAG[=VALUE]` / `--missing TAG` | List files that have a tag or value, or lack a tag | No |
 | `tagutil standardise DIR...` | Move the legacy `ALBUM ARTIST` tag to `ALBUMARTIST` | Yes (unless `--dry-run`) |
+| `tagutil add DIR... --tag TAG --value VALUE` | Add a tag value to files | Yes (unless `--dry-run`) |
+| `tagutil delete DIR... --tag TAG [--value VALUE]` | Delete a tag, or one value of it, from files | Yes (unless `--dry-run`) |
 | `tagutil clean DIR... --patterns FILE` | Remove unwanted non-audio files | Deletes only with `--delete` |
 
 ### update
@@ -204,6 +207,23 @@ Lists each distinct value of the given tags with the number of files carrying it
 
 Options: `--tags LIST` (required), `--format csv|json|txt`, `--txt-count`, `--output FILE`, `--tag-map FILE`, `--log FILE` or `--no-log`.
 
+### add and delete
+
+Change one tag on every file, or only on files where another tag matches. `ALBUM`, `ALBUMARTIST` and `ALBUM ARTIST` cannot be changed by these commands.
+
+```
+tagutil add /music --tag MOOD --value Calm --where GENRE=Ambient --dry-run
+tagutil add /music --tag GROUPING --value Archive --set
+tagutil delete /music --tag COMMENT
+tagutil delete /music --tag GENRE --value Rock
+tagutil delete /music --tag "REPLAYGAIN_*" --backup --backup-dir /backups
+```
+
+- `add` appends the value unless the tag already has it. `--set` makes it the tag's only value. No wildcards in `--tag`.
+- `delete` without `--value` removes every value of the tag. With `--value` it removes only that value and keeps the rest. `--tag` may use `*`, `?` and `[]` wildcards, which never match the protected tags.
+- `--where TAG[=VALUE]` limits which files change (repeat it: all must hold). `--ignore-case` makes `--where` values, `delete --value` and `add --value` case-insensitive (so `add` skips a value that differs from an existing one only by case).
+- Same write options and safety as `update`: `--dry-run`, `--backup`, `--backup-dir`, `--preserve-mtime`, `--log`, `--tag-map`; MP3 files that cannot be changed correctly are left alone and logged as errors.
+
 ### standardise
 
 Moves the legacy `ALBUM ARTIST` tag (with a space) to `ALBUMARTIST`:
@@ -245,7 +265,7 @@ MP3 limits (a refused file is left untouched and logged as an error):
 
 ## Run log and exit codes
 
-Every run records events as JSON Lines. `update`, `standardise` and `clean` always write a log. `catalogue`, `extract` and `find` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
+Every run records events as JSON Lines. `update`, `standardise`, `add`, `delete` and `clean` always write a log. `catalogue`, `extract` and `find` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
 
 | Exit code | Meaning |
 |---|---|
