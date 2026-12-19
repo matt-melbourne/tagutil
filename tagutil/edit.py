@@ -19,13 +19,28 @@ class EditError(Exception):
     pass
 
 
-def parse_where(text: str) -> tuple[str, str | None]:
-    """'TAG=value' -> (TAG, value), 'TAG' -> (TAG, None) meaning any value."""
+def parse_where(text: str, option: str = "--where") -> tuple[str, str | None]:
+    """'TAG=value' -> (TAG, value), 'TAG' -> (TAG, None) meaning any value.
+    Also used for --unless, which has the same form."""
     tag, eq, value = text.partition("=")
     tag = tag.strip().upper()
     if not tag or (eq and value == ""):
-        raise EditError(f"--where needs TAG or TAG=value, not {text!r}")
+        raise EditError(f"{option} needs TAG or TAG=value, not {text!r}")
     return tag, (value if eq else None)
+
+
+def parse_source_tag(text: str, target: str) -> str:
+    """Validate --from-tag. The source is only read, so a protected tag is allowed."""
+    name = text.strip().upper()
+    if not name or "=" in name:
+        raise EditError(f"--from-tag needs a tag name, not {text!r}")
+    if name.startswith("#"):
+        raise EditError(f"special tag {name} is not supported")
+    if any(c in name for c in WILDCARD_CHARS):
+        raise EditError("--from-tag cannot contain wildcards (* ? [)")
+    if name == target:
+        raise EditError(f"--from-tag and --tag are both {name}")
+    return name
 
 
 def parse_tag_name(text: str, wildcards: bool) -> str:
@@ -43,23 +58,26 @@ def parse_tag_name(text: str, wildcards: bool) -> str:
 
 
 class _Scoped:
-    def __init__(self, where: list[tuple[str, str | None]], ignore_case: bool):
+    def __init__(self, where: list[tuple[str, str | None]], ignore_case: bool, unless=()):
         self.where = where
+        self.unless = list(unless)
         self.ignore_case = ignore_case
 
     def same(self, a: str, b: str) -> bool:
         return a.casefold() == b.casefold() if self.ignore_case else a == b
 
+    def holds(self, tags: dict[str, list[str]], tag: str, value: str | None) -> bool:
+        values = tags.get(tag, ())
+        if value is None:
+            return bool(values)
+        return any(self.same(v, value) for v in values)
+
     def in_scope(self, tags: dict[str, list[str]]) -> bool:
-        """Every --where condition must hold; with none, every file is in scope."""
-        for tag, value in self.where:
-            values = tags.get(tag, ())
-            if value is None:
-                if not values:
-                    return False
-            elif not any(self.same(v, value) for v in values):
-                return False
-        return True
+        """Every --where condition must hold and no --unless condition may; with neither,
+        every file is in scope."""
+        return all(self.holds(tags, t, v) for t, v in self.where) and not any(
+            self.holds(tags, t, v) for t, v in self.unless
+        )
 
 
 def _changes(tags: dict, result: dict) -> list[Change]:
@@ -71,22 +89,31 @@ def _changes(tags: dict, result: dict) -> list[Change]:
 
 
 class Adder(_Scoped):
-    """Give each file in scope the value: appended if not already there (ignoring case if
-    ignore_case), or, with `replace`, as the tag's only value."""
+    """Give each file in scope the value (or, with `from_tag`, the values of that other tag
+    in the same file): appended if not already there (ignoring case if ignore_case), or, with
+    `replace`, as the tag's only value(s). A file whose source tag is empty is left alone."""
 
-    def __init__(self, tag: str, value: str, replace: bool = False, where=(), ignore_case: bool = False):
-        super().__init__(list(where), ignore_case)
-        self.tag, self.value, self.replace = tag, value, replace
+    def __init__(self, tag: str, value: str | None = None, replace: bool = False, where=(),
+                 ignore_case: bool = False, unless=(), from_tag: str | None = None):
+        super().__init__(list(where), ignore_case, unless)
+        self.tag, self.value, self.replace, self.from_tag = tag, value, replace, from_tag
 
     def apply(self, tags: dict[str, list[str]]) -> tuple[list[Change], dict[str, list[str]]]:
         result = {k: list(v) for k, v in tags.items()}
         if not self.in_scope(tags):
             return [], result
-        current = result.get(self.tag, [])
+        values = list(tags.get(self.from_tag, [])) if self.from_tag else [self.value]
+        if not values:
+            return [], result  # nothing to copy: a missing source never changes a file
         if self.replace:
-            result[self.tag] = [self.value]
-        elif not any(self.same(v, self.value) for v in current):  # exact unless ignore_case
-            result[self.tag] = current + [self.value]
+            result[self.tag] = values
+        else:
+            current = result.get(self.tag, [])
+            for value in values:
+                if not any(self.same(v, value) for v in current):  # exact unless ignore_case
+                    current = current + [value]
+            if current:
+                result[self.tag] = current
         return _changes(tags, result), result
 
 
@@ -94,8 +121,8 @@ class Deleter(_Scoped):
     """Remove the tag (all its values) from each file in scope, or only `value` if given.
     The tag name may be a wildcard pattern; protected tags are never matched by one."""
 
-    def __init__(self, tag: str, value: str | None = None, where=(), ignore_case: bool = False):
-        super().__init__(list(where), ignore_case)
+    def __init__(self, tag: str, value: str | None = None, where=(), ignore_case: bool = False, unless=()):
+        super().__init__(list(where), ignore_case, unless)
         self.tag, self.value = tag, value
 
     def apply(self, tags: dict[str, list[str]]) -> tuple[list[Change], dict[str, list[str]]]:

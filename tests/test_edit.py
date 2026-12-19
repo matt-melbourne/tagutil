@@ -7,7 +7,7 @@ from mutagen.id3 import ID3, TCON, TXXX
 from tagutil.cli import main
 from tagutil.reader import read_tags
 from tagutil.tagmap import load_tagmap
-from tagutil.edit import Adder, Deleter, EditError, parse_tag_name, parse_where
+from tagutil.edit import Adder, Deleter, EditError, parse_source_tag, parse_tag_name, parse_where
 
 
 def test_add_appends_and_is_idempotent():
@@ -145,3 +145,129 @@ def test_rerun_changes_nothing(tmp_path, make_flac):
     run(tmp_path, "add", str(lib), "--tag", "mood", "--value", "Calm")
     _, records = run(tmp_path, "add", str(lib), "--tag", "mood", "--value", "Calm")
     assert not [r for r in records if r["type"] == "change"]
+
+
+# -- FR-21: --unless and --from-tag ------------------------------------------------
+
+def test_unless_skips_files_that_meet_any_condition():
+    a = Adder("COMPILATION", "1", unless=[("COMPILATION", None)])
+    assert a.apply({"TITLE": ["x"]})[1]["COMPILATION"] == ["1"]
+    assert a.apply({"COMPILATION": ["0"]})[0] == []  # bare TAG: any value excludes
+    d = Deleter("COMMENT", unless=[("GENRE", "Rock"), ("DATE", "1999")])
+    assert d.apply({"COMMENT": ["c"], "GENRE": ["Pop"]})[1] == {"GENRE": ["Pop"]}
+    assert d.apply({"COMMENT": ["c"], "GENRE": ["Rock", "Pop"]})[0] == []
+    assert d.apply({"COMMENT": ["c"], "DATE": ["1999"]})[0] == []
+
+
+def test_unless_combines_with_where_and_ignore_case():
+    a = Adder("MOOD", "Calm", where=[("GENRE", "Ambient")], unless=[("MOOD", None)])
+    assert a.apply({"GENRE": ["Ambient"]})[1]["MOOD"] == ["Calm"]
+    assert a.apply({"GENRE": ["Ambient"], "MOOD": ["Dark"]})[0] == []
+    assert a.apply({"GENRE": ["Rock"]})[0] == []
+    d = Deleter("COMMENT", unless=[("GENRE", "rock")], ignore_case=True)
+    assert d.apply({"COMMENT": ["c"], "GENRE": ["Rock"]})[0] == []
+
+
+def test_unless_may_name_protected_tags():
+    a = Adder("COMPILATION", "1", unless=[("ALBUMARTIST", "Someone")])
+    assert a.apply({"ALBUMARTIST": ["Someone"]})[0] == []
+
+
+def test_from_tag_copies_all_values_in_order_and_is_idempotent():
+    a = Adder("ARTISTSORT", from_tag="ARTIST")
+    changes, result = a.apply({"ARTIST": ["B", "A"]})
+    assert result["ARTISTSORT"] == ["B", "A"]
+    assert [(c.tag, c.old, c.new) for c in changes] == [("ARTISTSORT", [], ["B", "A"])]
+    assert a.apply(result)[0] == []
+
+
+def test_from_tag_appends_only_missing_values_or_replaces_with_set():
+    tags = {"ARTIST": ["A", "B"], "ARTISTSORT": ["B", "Z"]}
+    assert Adder("ARTISTSORT", from_tag="ARTIST").apply(tags)[1]["ARTISTSORT"] == ["B", "Z", "A"]
+    assert Adder("ARTISTSORT", from_tag="ARTIST", replace=True).apply(tags)[1]["ARTISTSORT"] == ["A", "B"]
+
+
+def test_from_tag_with_missing_or_empty_source_changes_nothing():
+    for replace in (False, True):
+        a = Adder("ARTISTSORT", from_tag="ARTIST", replace=replace)
+        assert a.apply({"ARTISTSORT": ["Z"]})[0] == []  # a missing source never clears the target
+        assert a.apply({"ARTIST": [], "ARTISTSORT": ["Z"]})[0] == []
+
+
+def test_from_tag_source_may_be_protected_but_target_may_not():
+    assert Adder("ALBUMSORT", from_tag="ALBUM").apply({"ALBUM": ["X"]})[1]["ALBUMSORT"] == ["X"]
+    with pytest.raises(EditError):
+        parse_tag_name("ALBUMARTIST", wildcards=False)
+
+
+def test_parse_source_tag():
+    assert parse_source_tag("artist", "ARTISTSORT") == "ARTIST"
+    assert parse_source_tag("album", "ALBUMSORT") == "ALBUM"
+    for bad in ("", "AR*", "A=B", "#X", "ARTISTSORT"):
+        with pytest.raises(EditError):
+            parse_source_tag(bad, "ARTISTSORT")
+    with pytest.raises(EditError):
+        parse_where("GENRE=", "--unless")
+
+
+def test_cli_unless_and_from_tag_on_disk(tmp_path, make_flac):
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", ALBUM="X", ARTIST="Foo")
+    make_flac(lib / "b.flac", ALBUM="X", ARTIST="Bar", ARTISTSORT="Keep")
+    make_flac(lib / "c.flac", ALBUM="X")  # no source: left alone
+    code, records = run(tmp_path, "add", str(lib), "--tag", "artistsort", "--from-tag", "artist", "--unless", "ARTISTSORT")
+    assert code == 0
+    assert FLAC(lib / "a.flac")["ARTISTSORT"] == ["Foo"]
+    assert FLAC(lib / "b.flac")["ARTISTSORT"] == ["Keep"]
+    assert "ARTISTSORT" not in FLAC(lib / "c.flac")
+    assert [r["path"] for r in records if r["type"] == "change"] == [str(lib / "a.flac")]
+    header = records[0]
+    assert header["from_tag"] == "ARTIST" and header["unless"] == ["ARTISTSORT"]
+    # re-running changes nothing
+    _, records = run(tmp_path, "add", str(lib), "--tag", "artistsort", "--from-tag", "artist")
+    assert not [r for r in records if r["type"] == "change" and r["path"] != str(lib / "b.flac")]
+
+
+def test_cli_delete_unless(tmp_path, make_flac):
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", ALBUM="X", COMMENT="c", GENRE="Rock")
+    make_flac(lib / "b.flac", ALBUM="X", COMMENT="c", GENRE="Pop")
+    assert run(tmp_path, "delete", str(lib), "--tag", "comment", "--unless", "GENRE=Rock")[0] == 0
+    assert "COMMENT" in FLAC(lib / "a.flac") and "COMMENT" not in FLAC(lib / "b.flac")
+
+
+@pytest.mark.parametrize("extra", [["--from-tag", "ARTIST", "--value", "v"], []])
+def test_cli_add_needs_exactly_one_of_value_and_from_tag(tmp_path, make_flac, extra):
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", ALBUM="X")
+    with pytest.raises(SystemExit) as exc:
+        main(["add", str(lib), "--tag", "MOOD", *extra, "--log", str(tmp_path / "l.log")])
+    assert exc.value.code == 2
+
+
+def test_cli_from_tag_same_as_tag_is_a_usage_error(tmp_path, make_flac):
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", ALBUM="X", ARTIST="A")
+    code, _ = run(tmp_path, "add", str(lib), "--tag", "artist", "--from-tag", "ARTIST")
+    assert code == 2
+
+
+def test_cli_from_tag_protected_target_is_refused_but_protected_source_is_fine(tmp_path, make_flac):
+    lib = tmp_path / "lib"
+    make_flac(lib / "a.flac", ALBUM="X", ALBUMARTIST="Y", ARTIST="A")
+    assert run(tmp_path, "add", str(lib), "--tag", "albumartist", "--from-tag", "artist", "--set")[0] == 2
+    assert FLAC(lib / "a.flac")["ALBUMARTIST"] == ["Y"]
+    assert run(tmp_path, "add", str(lib), "--tag", "albumsort", "--from-tag", "album")[0] == 0
+    assert FLAC(lib / "a.flac")["ALBUMSORT"] == ["X"]
+
+
+def test_from_tag_that_would_leave_two_values_on_id3v23_is_refused(tmp_path, make_mp3):
+    lib = tmp_path / "lib"
+    make_mp3(lib / "a.mp3", album="X", albumartist="Y",
+             extra=[TXXX(encoding=1, desc="MOOD", text=["Calm"]), TXXX(encoding=1, desc="SRC", text=["Dark"])], version=3)
+    code, records = run(tmp_path, "add", str(lib), "--tag", "mood", "--from-tag", "src")
+    assert code == 1 and any(r["type"] == "error" for r in records)
+    assert read_tags(str(lib / "a.mp3"), load_tagmap(None))["MOOD"] == ["Calm"]
+    # --set leaves a single value, so that one is fine
+    assert run(tmp_path, "add", str(lib), "--tag", "mood", "--from-tag", "src", "--set")[0] == 0
+    assert read_tags(str(lib / "a.mp3"), load_tagmap(None))["MOOD"] == ["Dark"]

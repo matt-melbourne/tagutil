@@ -214,6 +214,7 @@ Change one tag on every file, or only on files where another tag matches. `ALBUM
 ```
 tagutil add /music --tag MOOD --value Calm --where GENRE=Ambient --dry-run
 tagutil add /music --tag GROUPING --value Archive --set
+tagutil add /music --tag ARTISTSORT --from-tag ARTIST --unless ARTISTSORT
 tagutil delete /music --tag COMMENT
 tagutil delete /music --tag GENRE --value Rock
 tagutil delete /music --tag "REPLAYGAIN_*" --backup --backup-dir /backups
@@ -221,7 +222,8 @@ tagutil delete /music --tag "REPLAYGAIN_*" --backup --backup-dir /backups
 
 - `add` appends the value unless the tag already has it. `--set` makes it the tag's only value. No wildcards in `--tag`.
 - `delete` without `--value` removes every value of the tag. With `--value` it removes only that value and keeps the rest. `--tag` may use `*`, `?` and `[]` wildcards, which never match the protected tags.
-- `--where TAG[=VALUE]` limits which files change (repeat it: all must hold). `--ignore-case` makes `--where` values, `delete --value` and `add --value` case-insensitive (so `add` skips a value that differs from an existing one only by case).
+- `--from-tag SRC` (instead of `--value`) copies the values of SRC from the same file; a file with no SRC is left alone. SRC may be any tag, but the tag being added to may not be ALBUM or ALBUMARTIST.
+- `--where TAG[=VALUE]` limits which files change (repeat it: all must hold). `--unless TAG[=VALUE]` skips files that have the tag or value (repeat it: any one skips a file), so `--unless TAG` means "only where TAG is missing". `--ignore-case` makes `--where` and `--unless` values, `delete --value` and `add --value` case-insensitive (so `add` skips a value that differs from an existing one only by case).
 - Same write options and safety as `update`: `--dry-run`, `--backup`, `--backup-dir`, `--preserve-mtime`, `--log`, `--tag-map`; MP3 files that cannot be changed correctly are left alone and logged as errors.
 
 ### standardise

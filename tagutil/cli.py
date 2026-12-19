@@ -10,7 +10,7 @@ from .catalogue import DEFAULT_COLUMNS, Catalogue
 from .backup import Backup, BackupError
 from .engine import RuleSet
 from .standardise import Standardiser
-from .edit import Adder, Deleter, EditError, parse_tag_name, parse_where
+from .edit import Adder, Deleter, EditError, parse_source_tag, parse_tag_name, parse_where
 from .extract import Extract
 from .find import FindError, Finder, Results, parse_has, parse_missing
 from .reader import TagReadError, read_tags
@@ -84,14 +84,20 @@ def build_parser() -> argparse.ArgumentParser:
                        help="only change files where TAG has exactly this value (a multi-valued tag matches if any value does), "
                             "or, with just TAG, files that have any value for it. Can be repeated: a file must meet every one. "
                             "Without --where, every file is changed")
-        p.add_argument("--ignore-case", action="store_true", help="compare values (in --where, and --value when adding or deleting) without regard to case")
+        p.add_argument("--unless", action="append", default=[], metavar="TAG[=VALUE]",
+                       help="skip files where TAG has exactly this value, or, with just TAG, files that have any value for it "
+                            "(so --unless TAG means only where TAG is missing). Can be repeated: a file is skipped if it meets any one")
+        p.add_argument("--ignore-case", action="store_true", help="compare values (in --where and --unless, and --value when adding or deleting) without regard to case")
 
     ad = sub.add_parser("add", help="add a tag value to every file (or those matching --where); ALBUM and ALBUMARTIST cannot be changed")
     common(ad)
     tag_map(ad)
     ad.add_argument("--tag", required=True, metavar="TAG", help="tag to add the value to (no wildcards)")
-    ad.add_argument("--value", required=True, metavar="VALUE", help="value to add; skipped if the tag already has it")
-    ad.add_argument("--set", action="store_true", help="make VALUE the tag's only value, replacing any others (default: add it alongside them)")
+    source = ad.add_mutually_exclusive_group(required=True)
+    source.add_argument("--value", metavar="VALUE", help="value to add; skipped if the tag already has it")
+    source.add_argument("--from-tag", metavar="SRC",
+                        help="instead of a fixed value, copy the values of SRC from the same file (a file with no SRC is left alone). SRC may be any tag, including ALBUM or ALBUMARTIST")
+    ad.add_argument("--set", action="store_true", help="make the value (or SRC's values) the tag's only value(s), replacing any others (default: add alongside them)")
     scope_options(ad)
     write_options(ad)
     ad.set_defaults(func=cmd_add)
@@ -246,28 +252,31 @@ def _cmd_edit(args, build) -> int:
     try:
         tagmap = load_tagmap(args.tag_map)
         where = [parse_where(w) for w in args.where]
-        editor = build(where)
+        unless = [parse_where(u, "--unless") for u in args.unless]
+        editor = build(where, unless)
     except (TagMapError, EditError) as exc:
         return _fail(str(exc))
-    header = {"tag": editor.tag, "value": editor.value, "where": args.where, "ignore_case": args.ignore_case}
+    header = {"tag": editor.tag, "value": editor.value, "from_tag": getattr(editor, "from_tag", None),
+              "where": args.where, "unless": args.unless, "ignore_case": args.ignore_case}
     return _run_updater(args, editor, tagmap, dropped, args.command, **header)
 
 
 def cmd_add(args) -> int:
-    def build(where):
+    def build(where, unless):
         tag = parse_tag_name(args.tag, wildcards=False)
         if args.value == "":
             raise EditError("--value must not be empty")
-        return Adder(tag, args.value, args.set, where, args.ignore_case)
+        source = parse_source_tag(args.from_tag, tag) if args.from_tag is not None else None
+        return Adder(tag, args.value, args.set, where, args.ignore_case, unless, source)
     return _cmd_edit(args, build)
 
 
 def cmd_delete(args) -> int:
-    def build(where):
+    def build(where, unless):
         tag = parse_tag_name(args.tag, wildcards=True)
         if args.value == "":
             raise EditError("--value must not be empty")
-        return Deleter(tag, args.value, where, args.ignore_case)
+        return Deleter(tag, args.value, where, args.ignore_case, unless)
     return _cmd_edit(args, build)
 
 
