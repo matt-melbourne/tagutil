@@ -254,14 +254,14 @@ TBD. Cases to cover:
   - Files are processed one at a time as the directory tree is traversed. The tool never holds the whole file list or all tags in memory.
   - Only tag data is read, never the audio data. Unchanged files are not rewritten.
   - Catalogue mode keeps in memory only the per-album aggregate (the ALBUM and ALBUMARTIST pairs and the listed tags), not per-track data.
-  - A progress indicator (files processed so far) is shown on the console. TBD: format and interval.
+  - A progress indicator is shown on the console (standard error): `N files processed` every 1000 files.
   - TBD: a target throughput (e.g. files per second), to be measured against a real sample.
 - Compatibility: TBD
 - Logging verbosity levels: TBD
 
 ## 12. Testing and Acceptance
 
-- Test framework: TBD (pytest suggested)
+- Test framework: pytest (in use; the tests build their own minimal FLAC and MP3 files, so no fixtures on disk or ffmpeg are needed).
 - Tests should use small sample FLAC and MP3 fixtures, not the real library. The owner will provide a small sample of real files, which serves as the first fixtures, together with a sample tag update file.
 - Done when: TBD
 
@@ -283,10 +283,10 @@ Mapping details (Appendix A):
 - [ ] What is the exact tag naming for COMM frames with descriptions, so they can be supported later? (Sample files would show it.)
 
 Smaller details:
-- [ ] Names of the catalogue options and the log record type for files missing ALBUM or ALBUMARTIST.
-- [ ] How multiple values are written in the CSV and JSON catalogue outputs.
-- [ ] Are skipped files with no read permission reported as errors (exit code 1)?
-- [ ] Definition of done and the test framework (pytest suggested).
+- [x] Names of the catalogue options and the log record type for files missing ALBUM or ALBUMARTIST. Closed as built: `--tags`, `--format csv|json`, `--output`, `--log`/`--no-log`, `--tag-map`; the record type is `missing-album-tags`.
+- [x] How multiple values are written in the CSV and JSON catalogue outputs. Closed as built: CSV joins them with ` | ` in one cell; JSON writes a list. Values are sorted case-insensitively.
+- [x] Are skipped files with no read permission reported as errors (exit code 1)? Closed as built: yes. A file that cannot be read is an `error` record, and so is a directory that cannot be listed; the run continues and exits 1.
+- [ ] Definition of done. (The test framework is settled: pytest.)
 
 ## 15. Decision Log
 
