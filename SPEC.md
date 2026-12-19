@@ -57,6 +57,7 @@ A batch editor for metadata tags in music files (primarily FLAC and MP3). It app
 | FR-18 | `standardise` mode moves the legacy `ALBUM ARTIST` tag to ALBUMARTIST | See "Standardise mode (FR-18)". Same safety as `update`: backup option, dry run, read-back verification, only changed files written |
 | FR-19 | `find` mode lists files that have a given TAG=value or any value of TAG, and files that have no value for a tag | `tagutil find DIR --has TAG[=VALUE] --missing TAG`; exact, case-sensitive match; modifies no files |
 | FR-20 | `add` and `delete` modes put a tag value on, or take a tag (or one value of it) off, every file, or only the files matching `--where` | See "Add and delete modes (FR-20)". Same safety as `update`: backup option, dry run, MP3 refusals, read-back verification, only changed files rewritten. ALBUM, ALBUMARTIST and `ALBUM ARTIST` can never be changed |
+| FR-21 | **Proposed, not implemented.** `add` and `delete` gain `--unless TAG[=VALUE]` (skip files that have the tag or value) and `add` gains `--from-tag SRC` (copy values from another tag in the same file) | See "Unless and from-tag (FR-21, proposed)". Same safety as FR-20; ALBUM, ALBUMARTIST and `ALBUM ARTIST` still cannot be a target |
 | FR-10 | Generate a catalogue of all albums, with a configurable output and a user-specified tag list | Each album (ALBUM and ALBUMARTIST pair) appears once with the tags in the list; tags that do not exist for an album are ignored for that album |
 
 ## 6. Album Catalogue
@@ -104,6 +105,24 @@ Unconditional edits of one tag across a library, for tags other than the album i
 - **`--where TAG[=VALUE]`:** limits the files changed. Matching is as in `find --has` (exact, case-sensitive; a multi-valued tag matches if any value does; just TAG means any value). Unlike `find`, repeated `--where` conditions must all hold. `--ignore-case` applies to `--where` values, `delete --value` and `add --value` (with it, a value that differs only in case from an existing one counts as already present, so nothing is added; `--set` still replaces it). Without `--where`, every file is changed.
 - **Protected tags:** `ALBUM`, `ALBUMARTIST` and `ALBUM ARTIST` cannot be added, set or deleted. Naming one in `--tag` is a usage error (exit 2, nothing touched). They may still be used in `--where`.
 - MP3 refusals are those of `update` (`engine.mp3_problem`): for example a second value on ID3v2.3, and RATING and LYRICS. The file is left untouched and logged as an `error`.
+
+### Unless and from-tag (FR-21, proposed)
+Status: DRAFT, not implemented, no decisions recorded yet. Extends `add` and `delete` (FR-20); everything in FR-20 not mentioned here is unchanged.
+
+**`--unless TAG[=VALUE]`** (on `add` and `delete`)
+- Excludes files from the change. A file is changed only if every `--where` condition holds **and** no `--unless` condition holds. Matching is as for `--where`: exact and case-sensitive, a multi-valued tag matches if any value does, a bare TAG means any value for it, and `--ignore-case` applies to the value.
+- Repeatable. A file is skipped if it meets **any** of the `--unless` conditions ("unless A or B").
+- `--unless TAG` is how to say "only where TAG is missing", for example `tagutil add DIR --tag COMPILATION --value 1 --unless COMPILATION`. This is the same test as `find --missing TAG`.
+- Like `--where`, it may name ALBUM, ALBUMARTIST or `ALBUM ARTIST`, because it only reads them.
+- Conditions are evaluated against the tags as read, as everywhere else.
+
+**`--from-tag SRC`** (on `add` only)
+- Replaces `--value`: exactly one of the two is required. For each file in scope, the values of SRC in that file are copied to `--tag`, verbatim and in order. Without `--set` each is appended unless already present (the `--ignore-case` rule of FR-20 applies); with `--set` the target ends up with exactly SRC's values.
+- A file whose SRC is missing or empty is left unchanged: nothing is added and it is not an error, so `--from-tag` can run over a whole library.
+- SRC may be a protected tag (ALBUM, ALBUMARTIST, `ALBUM ARTIST`), since it is only read. The **target** `--tag` may not be: that rule from FR-20 is unchanged. SRC equal to `--tag` is a usage error (exit 2). No wildcards in SRC.
+- To avoid overwriting existing data, combine with `--unless`: `tagutil add DIR --tag ARTISTSORT --from-tag ARTIST --unless ARTISTSORT`.
+- If SRC has several values and the file is ID3v2.3, the file is refused by `engine.mp3_problem` as for any multi-value result (left untouched, logged as an `error`).
+- The run log header records `from_tag` and `unless`; `change` records are as for FR-20. Re-running changes nothing.
 
 ### Clean mode (FR-17)
 - Patterns file (required, `--patterns`): one pattern per line, UTF-8. Blank lines and lines starting with `#` are ignored and surrounding whitespace is stripped. Wildcards `*`, `?` and `[seq]` are allowed. An empty file, an unreadable file or a pattern containing `/` stops the run before anything is touched (exit 2, errors reported as `file:line:`).
@@ -287,6 +306,11 @@ Smaller details:
 - [x] How multiple values are written in the CSV and JSON catalogue outputs. Closed as built: CSV joins them with ` | ` in one cell; JSON writes a list. Values are sorted case-insensitively.
 - [x] Are skipped files with no read permission reported as errors (exit code 1)? Closed as built: yes. A file that cannot be read is an `error` record, and so is a directory that cannot be listed; the run continues and exits 1.
 - [ ] Definition of done. (The test framework is settled: pytest.)
+
+Proposed features (FR-21), decisions needed before implementing:
+- [ ] `--unless`: is the name right, and should several `--unless` conditions skip a file if **any** one holds (proposed) rather than only if all do? The alternative name is `--missing TAG` to match `find`, but that cannot express "unless GENRE=Rock".
+- [ ] `--from-tag`: should a file whose source tag is missing be silently left unchanged (proposed), or logged as a skipped record so a run can be audited?
+- [ ] `--from-tag` with `--set`: should an empty source clear the target? Proposed: no, a missing source never changes a file.
 
 ## 15. Decision Log
 
