@@ -58,6 +58,7 @@ A batch editor for metadata tags in music files (primarily FLAC and MP3). It app
 | FR-19 | `find` mode lists files that have a given TAG=value or any value of TAG, and files that have no value for a tag | `tagutil find DIR --has TAG[=VALUE] --missing TAG`; exact, case-sensitive match; modifies no files |
 | FR-20 | `add` and `delete` modes put a tag value on, or take a tag (or one value of it) off, every file, or only the files matching `--where` | See "Add and delete modes (FR-20)". Same safety as `update`: backup option, dry run, MP3 refusals, read-back verification, only changed files rewritten. ALBUM, ALBUMARTIST and `ALBUM ARTIST` can never be changed |
 | FR-21 | `add` and `delete` gain `--unless TAG[=VALUE]` (skip files that have the tag or value) and `add` gains `--from-tag SRC` (copy values from another tag in the same file) | See "Unless and from-tag (FR-21)". Same safety as FR-20; ALBUM, ALBUMARTIST and `ALBUM ARTIST` still cannot be a target |
+| FR-22 | **Proposed, not implemented.** `suggest-splits` mode scans a library for values of one tag that look like several names joined by a delimiter (e.g. `ARTIST=Elton John / Kiki Dee`) and writes a rules file that splits them, to be reviewed and then passed to `update`; `--keep FILE` (optional) lists values never to propose. First pass: FLAC files only; MP3 files are never modified | See "Suggest-splits mode (FR-22, proposed)". `suggest-splits` modifies no files; the rules file is applied by `update --only flac` (new filter), so dry run, backup and the log all apply |
 | FR-10 | Generate a catalogue of all albums, with a configurable output and a user-specified tag list | Each album (ALBUM and ALBUMARTIST pair) appears once with the tags in the list; tags that do not exist for an album are ignored for that album |
 
 ## 6. Album Catalogue
@@ -123,6 +124,56 @@ Extends `add` and `delete` (FR-20); everything in FR-20 not mentioned here is un
 - To avoid overwriting existing data, combine with `--unless`: `tagutil add DIR --tag ARTISTSORT --from-tag ARTIST --unless ARTISTSORT`.
 - If the result would leave the target with several values on an ID3v2.3 file (for example appending SRC to a target that already has a value), the file is refused by `engine.mp3_problem` as for any multi-value result (left untouched, logged as an `error`); `--set` avoids this when SRC has one value. A v2.3 file never reads back with several values in one tag (they are stored joined by `/`), so a copy from such a file is one value.
 - The run log header records `from_tag` and `unless`; `change` records are as for FR-20. Re-running changes nothing.
+
+### Suggest-splits mode (FR-22, proposed)
+Finds values that probably hold several names (a duet credited as `Elton John / Kiki Dee`) and proposes splitting them into separate values of the same tag, which FLAC and ID3v2.4 store natively (FR-9). It cannot know whether `AC/DC` is one band or two, so it only proposes. A person reviews the output, and the writing is done by `update` (FR-4, FR-5), so this mode adds no write path.
+
+```
+tagutil suggest-splits DIR... --tag ARTIST [--keep FILE] [--strong DELIM]... [--weak DELIM]... [--min-confidence high|medium|low] [--output FILE] [--log FILE | --no-log] [--tag-map FILE]
+tagutil update DIR... --rules splits.rules --only flac --dry-run
+```
+
+**Scan**
+- Reads tags only, one file at a time, like `extract`. Memory holds the distinct values of TAG and their file counts (FLAC and MP3 counted separately), not the files. Modifies no files and never writes to the keep file.
+- **FLAC only in the first pass.** MP3 files are read, so they count as evidence (see "attested") and are counted per value, but they are never proposed for change. A value is proposed only if at least one FLAC file carries it. Values found only on MP3 files are not proposed and are counted in the output header. This avoids ID3v2.3 multi-value refusals (FR-15) and any ID3 handling in this first version. Extending to MP3 (ID3v2.4 only) is later work.
+- `--tag` is one tag name (upper-cased, no wildcards). It works on any tag, so `--tag ARTISTSORT` or `--tag COMPOSER` is a separate run. ALBUM, ALBUMARTIST and `ALBUM ARTIST` are refused as a usage error (exit 2), as in FR-20; whether that should be relaxed is an open question.
+- Each distinct value is judged once, whatever the number of files that carry it.
+
+**Candidates and delimiters**
+- A value is a candidate if it contains a delimiter. Delimiters are in two classes. **Strong** (suggested default): ` / ` (spaced), `;`, ` feat. `, ` feat `, ` ft. `, ` featuring `, ` vs. `, ` vs `. **Weak** (suggested default): bare `/`, ` & `, ` and `, ` with `, ` + `, `,`. Spaced delimiters match only with the spaces, so `AC/DC` is not a strong candidate. Delimiters made of letters match case-insensitively (`Feat.`, `FEAT.`); the others match exactly. `--strong DELIM` and `--weak DELIM` are repeatable; giving any replaces that class's defaults, and spaces in a DELIM are significant (quote it in the shell). The lists in use are written to the output header and the log.
+- If a value holds a strong delimiter it is split on the strong delimiters only, so `Simon & Garfunkel / Foo` gives `Simon & Garfunkel` and `Foo`. Otherwise it is split on the weak ones. Parts are trimmed. A value with an empty part, or with fewer than two distinct parts, is not proposed and is logged as a `skipped-value` record.
+- A part is **attested** if some file in the scan has exactly that part (case-sensitive, whole value) as a value of the same tag.
+
+**Confidence**
+- **high:** strong delimiter, and every part is attested. **medium:** a strong delimiter with some part not attested, or a weak delimiter with every part attested. **low:** a weak delimiter with some part not attested.
+- A value listed in `--keep` is never proposed, whatever its confidence.
+
+**Output: a rules file**
+- Written to `--output` (default standard output). Each proposal is one ordinary group, in the format of section 7, one group per distinct value, so no `@` line repeats:
+  ```
+  # high: 212 FLAC files, 9 MP3 files not changed; both parts attested
+  @ARTIST=Elton John / Kiki Dee
+  =ARTIST=Elton John
+  +ARTIST=Kiki Dee
+  ```
+  The first part replaces the matching value in place (`=`) and the rest are appended (`+`), so the order of the parts is kept and other values on the file are untouched. For three or more parts there is one more `+` line each.
+- Proposals at or above `--min-confidence` (default `high`) are written live. Those below it are written **fully commented out**, every line of the group prefixed with `#`, so the reviewer sees what was found and why. To accept one, remove the `#` from all of its lines. Commenting out part of a group is a parse error and `update` stops before changing anything (section 7).
+- The file starts with comment lines giving the command, tag, delimiters, keep file and the counts by confidence. Groups are sorted by confidence (high first), then by value, so the output is the same for the same library.
+- Run unedited, the file changes only high-confidence values. `update` then applies it with its usual safety: `--dry-run`, `--backup`, read-back verification and a run log. It is idempotent: after the split, the value no longer exists, so a second run of the same rules changes nothing.
+- A value with leading or trailing whitespace is not proposed, because the space would be invisible in a reviewed file and easily lost by an editor; it is logged as a `skipped-value` record. (The rules parser in fact keeps such spaces in values, so `update` could match one; this rule is a choice, not a parser limit.)
+
+**The keep file (`--keep FILE`)**
+- This is how a decision not to split persists between runs. It is a plain UTF-8 text file kept by the user, one value per line, compared exactly and case-sensitively against the whole value (as `@` is). Blank lines are ignored. A line starting with `#` is a comment, so a value that itself starts with `#` cannot be listed.
+- `--keep` is optional. It is also how known names are protected: add `AC/DC`, `Simon & Garfunkel` and the like, and they are never proposed.
+- Listed values are skipped silently; the number skipped is reported in the summary. A keep entry that matches nothing is not an error. The tool never adds to or rewrites the file: to reject a proposal, add its value to the file.
+- A keep file that cannot be read is a usage error (exit 2). `--keep` may be repeated to use several files. The paths are recorded in the log header.
+- Without `--keep`, nothing is remembered between runs. Splits already applied need no record, because the split value is gone from the library.
+
+**Limits, stated rather than hidden**
+- Only TAG itself is changed. ARTISTSORT, ARTISTS and similar tags are not touched; run `suggest-splits` on each separately.
+- **MP3 files are never modified.** `update` gains `--only flac|mp3` (a file-type filter, usable with any rules file, default both) so the generated rules can be applied to FLAC files alone; without it `update` would also split matching ID3v2.4 MP3 files. The output header says to use `--only flac`. MP3 counts per value are shown in each group's comment (for example `212 FLAC files, 9 MP3 files not changed`).
+- Exit codes: 0 success (including no candidates found); 1 finished with per-file read errors; 2 did not start (usage error, unreadable keep file, protected tag, symlinked root, unwritable output).
+- The run log follows `extract` and `find`: written only if there is something to note, `--no-log` sends records to standard error.
 
 ### Clean mode (FR-17)
 - Patterns file (required, `--patterns`): one pattern per line, UTF-8. Blank lines and lines starting with `#` are ignored and surrounding whitespace is stripped. Wildcards `*`, `?` and `[seq]` are allowed. An empty file, an unreadable file or a pattern containing `/` stops the run before anything is touched (exit 2, errors reported as `file:line:`).
@@ -307,6 +358,15 @@ Smaller details:
 - [x] Are skipped files with no read permission reported as errors (exit code 1)? Closed as built: yes. A file that cannot be read is an `error` record, and so is a directory that cannot be listed; the run continues and exits 1.
 - [ ] Definition of done. (The test framework is settled: pytest.)
 
+Proposed feature (FR-22), decisions needed before implementing:
+- [x] Rules file as the output of `suggest-splits`, and the `#` comment convention becoming a documented feature (section 7). Decided 2026-12-20: yes to both. Section 7 still needs to say so when this is implemented.
+- [ ] The default delimiter lists and the syntax of `--strong` / `--weak`, as suggested in the FR-22 section. For review: is `;` right as strong, and are ` with `, ` + `, ` and ` and `,` right as weak?
+- [x] Known names as extra evidence. Decided 2026-12-20: no separate list; known names that must not be split go in the optional keep file.
+- [x] ALBUMARTIST. Decided 2026-12-20: refused for the moment.
+- [x] `--keep` optional. Decided 2026-12-20: yes.
+- [x] ID3v2.3 files. Decided 2026-12-20: MP3 files are not modified in the first pass; `suggest-splits` proposes only values carried by FLAC files and shows MP3 counts; `update` gains `--only flac|mp3`.
+- [x] Leading and trailing spaces in values. Decided 2026-12-20: such values are not proposed. The parser does keep spaces in values (checked), so this is a choice rather than a limit.
+
 ## 15. Decision Log
 
 | Date | Decision | Reason |
@@ -339,6 +399,7 @@ Smaller details:
 | 2026-12-17 | `find --ignore-case` makes the `--has TAG=VALUE` comparison case-insensitive; the default stays case-sensitive, as for rules | Owner request |
 | 2026-12-19 | Added `add` and `delete` subcommands (FR-20) as separate modes, not rules: unconditional edits of one tag, optional `--where TAG[=VALUE]` scope (all conditions must hold). `delete` without `--value` removes every value; wildcards allowed in the tag name only. ALBUM, ALBUMARTIST and `ALBUM ARTIST` cannot be changed. `add` appends if missing, `--set` replaces | Owner request and decisions; `add` appends and `--set` replaces (my defaults, to confirm); `--ignore-case` also applies to `add --value` (owner decision) |
 | 2026-12-19 | Added `--unless TAG[=VALUE]` to `add` and `delete`, and `--from-tag SRC` to `add` (FR-21), as proposed: `--unless` is repeatable and a file is skipped if it meets any one condition; a file whose `--from-tag` source is missing or empty is left unchanged silently (also with `--set`, so a missing source never clears the target); `--from-tag` source may be a protected tag, the target may not; `--ignore-case` applies to `--unless` values | Owner approved the proposal as drafted |
+| 2026-12-20 | Drafted `suggest-splits` (FR-22): proposes splits of one tag as a rules file for `update`, with an optional `--keep` file of values never to split; ALBUMARTIST refused for now; `#`-commented groups for low-confidence proposals; leading/trailing-space values not proposed; known names go in the keep file, not a separate list; first pass FLAC only, with a new `update --only flac|mp3` filter so MP3 files are never modified. Delimiter defaults still to be agreed | Owner review of the draft |
 | 2026-12-14 | Rules act only on the matching value of a multi-valued tag; not first-value-only and not an error | Suggested default, accepted by owner |
 | 2026-12-14 | ID3 version is never changed (no v2.3 to v2.4 upgrade); multi-value results on a v2.3 file are logged as an error and the file is left unmodified | Owner decision |
 | 2026-12-14 | The tag mapping lives in a separate file, with a shipped default and a `--tag-map` override; composite cases stay in code | Suggested design, accepted by owner |
