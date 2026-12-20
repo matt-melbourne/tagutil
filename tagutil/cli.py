@@ -17,7 +17,8 @@ from .reader import TagReadError, read_tags
 from .rules import RulesError, parse_rules
 from .runlog import RunLog, default_log_path
 from .clean import DEFAULT_PROTECTED, Matcher, PatternsError, is_protected, load_patterns
-from .scan import iter_audio_files, iter_files
+from .scan import audio_name_filter, iter_audio_files, iter_files
+from .suggest import LEVELS, STRONG, SuggestError, Suggester, WEAK, load_keep, write_rules
 from .tagmap import TagMapError, load_tagmap
 from .updater import Updater
 
@@ -58,6 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     common(up)
     tag_map(up)
     up.add_argument("--rules", required=True, metavar="FILE", help="tag update rules file")
+    up.add_argument("--only", choices=["flac", "mp3"], help="process only files of this type (default: both)")
     write_options(up)
     up.set_defaults(func=cmd_update)
 
@@ -123,6 +125,22 @@ def build_parser() -> argparse.ArgumentParser:
                      help="also show each file in which a value was found")
     ext.add_argument("--output", metavar="FILE", help="output file (default: standard output)")
     ext.set_defaults(func=cmd_extract)
+
+    sp = sub.add_parser("suggest-splits", help="propose splitting values that hold several names (e.g. 'A / B') as a rules file for update; modifies no files")
+    common(sp, log=False)
+    optional_log(sp)
+    tag_map(sp)
+    sp.add_argument("--tag", required=True, metavar="TAG", help="the tag to look at, e.g. ARTIST (not ALBUM, ALBUMARTIST or ALBUM ARTIST)")
+    sp.add_argument("--keep", action="append", default=[], metavar="FILE",
+                    help="file of values never to propose, one per line, matched exactly (# starts a comment). Can be repeated. Optional")
+    sp.add_argument("--strong", action="append", default=[], metavar="DELIM",
+                    help="a strong delimiter; giving any replaces the defaults " + repr(STRONG) + ". Spaces count, so quote it")
+    sp.add_argument("--weak", action="append", default=[], metavar="DELIM",
+                    help="a weak delimiter; giving any replaces the defaults " + repr(WEAK))
+    sp.add_argument("--min-confidence", choices=list(LEVELS), default="high",
+                    help="proposals at or above this are live in the rules file; those below are commented out (default: high)")
+    sp.add_argument("--output", metavar="FILE", help="rules file to write (default: standard output)")
+    sp.set_defaults(func=cmd_suggest_splits)
 
     fd = sub.add_parser("find", help="list files that have a tag (or a given TAG=value), and/or files that have no value for a tag; modifies no files")
     common(fd, log=False)
@@ -227,7 +245,7 @@ def cmd_update(args) -> int:
         for line in exc.errors:
             print(line, file=sys.stderr)
         return _fail(f"{len(exc.errors)} problem(s) in the rules file; nothing was modified")
-    return _run_updater(args, RuleSet(groups), tagmap, dropped, "update", rules=args.rules)
+    return _run_updater(args, RuleSet(groups), tagmap, dropped, "update", rules=args.rules, only=args.only)
 
 
 def cmd_standardise(args) -> int:
@@ -316,7 +334,7 @@ def _run_updater(args, ruleset, tagmap, dropped, mode, **header) -> int:
     label = {"update": "Updating tags", "standardise": "Standardising tags", "add": "Adding tag values", "delete": "Deleting tags"}[mode]
     print(f"{label}{' (dry run)' if args.dry_run else ''}...", file=sys.stderr)
     with log:
-        for path in iter_audio_files(args.dirs, on_symlink, on_scan_error):
+        for path in iter_files(args.dirs, audio_name_filter(getattr(args, "only", None)), on_symlink, on_scan_error):
             updater.process(path)
             if counts.files % PROGRESS_INTERVAL == 0:
                 print(f"{counts.files} files processed", file=sys.stderr)
@@ -495,6 +513,89 @@ def cmd_extract(args) -> int:
         f"{counts['files']} files read, {len(extract)} distinct values, "
         f"{counts['symlinks']} symlinks skipped, {counts['errors']} errors. "
         f"Log: {_log_note(log)}",
+        file=sys.stderr,
+    )
+    return EXIT_FILE_ERRORS if counts["errors"] else EXIT_OK
+
+
+def cmd_suggest_splits(args) -> int:
+    problem = _check_dirs(args.dirs)
+    if problem:
+        return _fail(problem)
+    args.dirs, dropped = _drop_overlaps(args.dirs)
+    _note_dropped(dropped)
+    try:
+        tagmap = load_tagmap(args.tag_map)
+        tag = parse_tag_name(args.tag, wildcards=False)
+        keep = load_keep(args.keep)
+        strong = args.strong or STRONG
+        weak = args.weak or WEAK
+        suggester = Suggester(tag, strong, weak, keep)
+    except (TagMapError, EditError, SuggestError) as exc:
+        return _fail(str(exc))
+    if args.output:
+        out_dir = os.path.dirname(os.path.abspath(args.output))
+        if not os.path.isdir(out_dir) or not os.access(out_dir, os.W_OK):
+            return _fail(f"cannot write to {out_dir}")
+    try:
+        log = RunLog(
+            None if args.no_log else (args.log or default_log_path()),
+            lazy=True,
+            mode="suggest-splits",
+            directories=args.dirs,
+            overlapping_skipped=dropped,
+            tag=tag,
+            strong=strong,
+            weak=weak,
+            keep=args.keep,
+            min_confidence=args.min_confidence,
+        )
+    except OSError as exc:
+        return _fail(f"cannot write log file: {exc.strerror}")
+    if dropped:
+        log.force()
+
+    counts = {"files": 0, "symlinks": 0, "errors": 0}
+
+    def on_symlink(path):
+        counts["symlinks"] += 1
+        log.write("skipped-symlink", path=path)
+
+    def on_scan_error(path, exc):
+        counts["errors"] += 1
+        log.write("error", path=path, message=exc.strerror or str(exc))
+
+    print("Looking for values to split...", file=sys.stderr)
+    with log:
+        for path in iter_audio_files(args.dirs, on_symlink, on_scan_error):
+            counts["files"] += 1
+            if counts["files"] % PROGRESS_INTERVAL == 0:
+                print(f"{counts['files']} files processed", file=sys.stderr)
+            try:
+                tags = read_tags(path, tagmap)
+            except TagReadError as exc:
+                counts["errors"] += 1
+                log.write("error", path=path, message=str(exc))
+                continue
+            suggester.add(tags, path.lower().endswith(".flac"))
+
+        proposals, skipped, stats = suggester.run()
+        for value, reason in skipped:
+            log.write("skipped-value", message=f"{value!r}: {reason}", value=value)
+
+        def writer(fh):
+            write_rules(fh, tag, proposals, skipped, stats, args.min_confidence, strong, weak, args.keep)
+        if args.output:
+            with open(args.output, "w", newline="", encoding="utf-8") as fh:
+                writer(fh)
+        else:
+            writer(sys.stdout)
+
+    live = sum(1 for p in proposals if LEVELS[p.confidence] >= LEVELS[args.min_confidence])
+    print(
+        f"{counts['files']} files read, {len(proposals)} values proposed ({live} live), "
+        f"{stats['kept']} kept, {stats['mp3_only']} only on MP3, {len(skipped)} skipped, "
+        f"{counts['symlinks']} symlinks skipped, {counts['errors']} errors. Log: {_log_note(log)}",
         file=sys.stderr,
     )
     return EXIT_FILE_ERRORS if counts["errors"] else EXIT_OK

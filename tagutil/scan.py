@@ -11,6 +11,13 @@ def is_audio_name(name: str) -> bool:
     return name.lower().endswith(AUDIO_EXTENSIONS)
 
 
+def audio_name_filter(only: Optional[str] = None) -> Callable[[str], bool]:
+    """A name test for the audio files to process: both kinds, or only "flac" or only "mp3"."""
+    if only is None:
+        return is_audio_name
+    return lambda name: name.lower().endswith("." + only)
+
+
 def iter_audio_files(
     roots: list[str],
     on_symlink: Optional[Callable[[str], None]] = None,
