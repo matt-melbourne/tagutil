@@ -6,6 +6,7 @@ A command-line batch tag editor and album catalogue generator for FLAC and MP3 f
 - **Catalogue** every album in a library to CSV or JSON.
 - **Find** files that have a tag (or a given `TAG=value`), or have no value for it.
 - **Extract** the distinct values of chosen tags, with file counts, to spot inconsistencies.
+- **Suggest splits** for values that hold several names, such as `ARTIST=Elton John / Kiki Dee`, as a rules file for you to review and apply.
 - **Standardise** the legacy `ALBUM ARTIST` tag to `ALBUMARTIST`.
 - **Add** or **delete** a tag (or one value of it) across files, optionally only where another tag matches.
 - **Clean** out junk files such as `Thumbs.db` and `.DS_Store`.
@@ -78,6 +79,7 @@ Exactly one mode is chosen per run, by subcommand. Every command takes one or mo
 | `tagutil catalogue DIR...` | Write a catalogue of all albums | No |
 | `tagutil extract DIR... --tags LIST` | List distinct tag values with counts | No |
 | `tagutil find DIR... --has TAG[=VALUE]` / `--missing TAG` | List files that have a tag or value, or lack a tag | No |
+| `tagutil suggest-splits DIR... --tag TAG` | Propose splitting multi-name values as a rules file for `update` | No |
 | `tagutil standardise DIR...` | Move the legacy `ALBUM ARTIST` tag to `ALBUMARTIST` | Yes (unless `--dry-run`) |
 | `tagutil add DIR... --tag TAG --value VALUE` | Add a tag value to files | Yes (unless `--dry-run`) |
 | `tagutil delete DIR... --tag TAG [--value VALUE]` | Delete a tag, or one value of it, from files | Yes (unless `--dry-run`) |
@@ -87,12 +89,14 @@ Exactly one mode is chosen per run, by subcommand. Every command takes one or mo
 
 ```
 tagutil update /music --rules rules.txt --dry-run
+tagutil update /music --rules rules.txt --only flac --dry-run    # leave MP3 files alone
 tagutil update /music --rules rules.txt --backup --backup-dir /backups --backup-mode tags
 ```
 
 | Option | Meaning |
 |---|---|
 | `--rules FILE` | Rules file (required) |
+| `--only flac\|mp3` | Process only files of this type (default: both). Recorded in the log header |
 | `--dry-run` | Log what would change; write and back up nothing |
 | `--backup` | Back up each file before it is modified. Requires `--backup-dir`; not allowed with `--dry-run` |
 | `--backup-dir DIR` | Where backups go. Must not be inside a scanned directory |
@@ -143,7 +147,7 @@ Any other line, including a blank one, ends the group. Example:
 =ALBUM=Greatest Hits - Robbie Williams
 ```
 
-Comments: there is no special comment syntax, but any line that does not start with `@`, `&`, `=`, `-`, `+` or `~` is ignored, so start a line with `#` to comment it out. A line like that also ends the current group, so comment out a whole group (every one of its lines), or lines at the end of a group. Commenting out a line in the middle, or only the `@` line, leaves the update lines after it without a group, which is an error and stops the run before anything is changed. A comment cannot follow a rule on the same line, because everything after the first `=` is part of the value.
+Comments: there is no special comment syntax, but any line that does not start with `@`, `&`, `=`, `-`, `+` or `~` is ignored, so start a line with `#` to comment it out. This is a supported convention (`suggest-splits` relies on it). A line like that also ends the current group, so comment out a whole group (every one of its lines), or lines at the end of a group. Commenting out a line in the middle, or only the `@` line, leaves the update lines after it without a group, which is an error and stops the run before anything is changed. A comment cannot follow a rule on the same line, because everything after the first `=` is part of the value.
 
 ```
 #@COMPOSER=J. S. Bach
@@ -226,6 +230,41 @@ tagutil delete /music --tag "REPLAYGAIN_*" --backup --backup-dir /backups
 - `--where TAG[=VALUE]` limits which files change (repeat it: all must hold). `--unless TAG[=VALUE]` skips files that have the tag or value (repeat it: any one skips a file), so `--unless TAG` means "only where TAG is missing". `--ignore-case` makes `--where` and `--unless` values, `delete --value` and `add --value` case-insensitive (so `add` skips a value that differs from an existing one only by case).
 - Same write options and safety as `update`: `--dry-run`, `--backup`, `--backup-dir`, `--preserve-mtime`, `--log`, `--tag-map`; MP3 files that cannot be changed correctly are left alone and logged as errors.
 
+### suggest-splits
+
+Finds values that probably hold several names, such as `ARTIST=Elton John / Kiki Dee`, and proposes splitting them into separate values of the same tag (so a search for either artist finds the track). It cannot know whether `AC/DC` is one band or two, so it never changes a file itself: it writes a rules file, you review it, and `update` applies it.
+
+```
+tagutil suggest-splits /music --tag ARTIST --keep keep.txt --output splits.rules
+# review splits.rules, then:
+tagutil update /music --rules splits.rules --only flac --dry-run
+tagutil update /music --rules splits.rules --only flac --backup --backup-dir /backups
+```
+
+Each proposal is an ordinary group in the rules format, one per distinct value:
+
+```
+# high: 212 FLAC files, 9 MP3 not changed; strong delimiter; 2 of 2 parts found elsewhere
+@ARTIST=Elton John / Kiki Dee
+=ARTIST=Elton John
++ARTIST=Kiki Dee
+
+# low: 3 FLAC files, 0 MP3 not changed; weak delimiter; 0 of 2 parts found elsewhere
+#@ARTIST=AC/DC
+#=ARTIST=AC
+#+ARTIST=DC
+```
+
+- **Confidence.** *Strong* delimiters are ` / ` (with spaces), `;`, ` feat. `, ` feat `, ` ft. `, ` featuring `, ` vs. ` and ` vs `. *Weak* ones are a bare `/`, ` & `, ` and `, ` with `, ` + ` and `,`. A part is *found elsewhere* if some file has exactly that part as a whole value of the same tag. **high** is a strong delimiter with every part found elsewhere; **medium** is a strong delimiter with a part not found, or a weak delimiter with every part found; **low** is a weak delimiter with a part not found. If a value has a strong delimiter only the strong ones split it, so `Simon & Garfunkel / Foo` keeps the duo together.
+- **Review.** Proposals at or above `--min-confidence` (default `high`) are live; the rest are written fully commented out so you can see what was found. To accept one, remove the `#` from **every** line of its group (commenting out only part of a group is an error that stops `update` before anything is changed). Run unedited, the file changes only high-confidence values.
+- **Remembering decisions.** `--keep FILE` is optional: a plain text file of values never to propose, one per line, matched exactly and case-sensitively (`#` starts a comment). Put `AC/DC`, `Simon & Garfunkel` and other known names there and they stop coming back on later runs. The tool never writes to it. `--keep` can be repeated.
+- **FLAC only, for now.** MP3 files are read (they count as evidence, and each proposal shows how many MP3 files carry the value), but they are never proposed for change. Always apply the result with `update --only flac`: without `--only`, `update` would also split matching ID3v2.4 MP3 files.
+- **Delimiters.** `--strong DELIM` and `--weak DELIM` (repeatable) replace the default list for that class. Spaces count, so quote them: `--strong ' x '`.
+- **Skipped values.** Values with leading or trailing spaces, a line break, an empty part, or fewer than two distinct parts are not proposed and are logged as `skipped-value`.
+- **Refused tags.** `ALBUM`, `ALBUMARTIST` and `ALBUM ARTIST` are refused (exit 2). Only the named tag is split: run it again for ARTISTSORT and the like.
+
+Options: `--tag TAG` (required), `--keep FILE`, `--strong DELIM`, `--weak DELIM`, `--min-confidence high|medium|low`, `--output FILE` (default standard output), `--tag-map FILE`, `--log FILE` or `--no-log`.
+
 ### standardise
 
 Moves the legacy `ALBUM ARTIST` tag (with a space) to `ALBUMARTIST`:
@@ -267,7 +306,7 @@ MP3 limits (a refused file is left untouched and logged as an error):
 
 ## Run log and exit codes
 
-Every run records events as JSON Lines. `update`, `standardise`, `add`, `delete` and `clean` always write a log. `catalogue`, `extract` and `find` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
+Every run records events as JSON Lines. `update`, `standardise`, `add`, `delete` and `clean` always write a log. `catalogue`, `extract`, `find` and `suggest-splits` write one only if there is something to note, and accept `--no-log` to print such records to standard error instead. Record types include `change`, `backup`, `error`, `skipped-symlink`, `skipped-value`, `delete`, `missing-album-tags` and `summary`. Delete stray logs if you run from the repo root.
 
 | Exit code | Meaning |
 |---|---|
