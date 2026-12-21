@@ -3,6 +3,8 @@ name = "tagutil"
 version = "0.1.0"
 description = "Batch tag editor and album catalogue generator for FLAC and MP3 files"
 requires-python = ">=3.9"
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE"]
 dependencies = ["mutagen>=1.45"]
 
 [project.optional-dependencies]
@@ -12,7 +14,7 @@ dev = ["pytest"]
 tagutil = "tagutil.cli:main"
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

@@ -308,6 +308,10 @@ Every run records events as JSON Lines. `update`, `standardise`, `add`, `delete`
 | 1 | Completed, but some files had errors (see the log) |
 | 2 | Did not start: usage error, invalid rules or tag map, symlinked root, or backup directory inside a scanned directory |
 
+## Licence
+
+Copyright (C) 2026 Matt Melbourne. `tagutil` is free software, released under the [GNU General Public License, version 2 or (at your option) any later version](LICENSE) (GPL-2.0-or-later). It comes with no warranty. It depends on [mutagen](https://mutagen.readthedocs.io/), which is licensed GPL-2.0-or-later.
+
 ## Development
 
 ```
