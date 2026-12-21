@@ -28,46 +28,40 @@ Before running it on a library you care about:
 
 ## Requirements
 
-- Python 3.9 or later, with the `venv` module (on Debian/Ubuntu: `apt install python3-venv`)
-- [mutagen](https://mutagen.readthedocs.io/) 1.45 or later (installed for you)
+- Python 3.9 or later, with the `venv` module (on Debian/Ubuntu: `apt install python3-venv`), or uv
+- [mutagen](https://mutagen.readthedocs.io/) 1.45 or later (installed by pip, see below)
 - Developed on Linux
 
 ## Installation
 
-### From the release archive
-
-`package.sh` builds `tagutil-<version>.tar.gz`, which bundles the source, tests, examples and the wheels for mutagen and pytest, so the target machine does not need network access.
+Clone the repository and install it into a virtualenv. `pip install -e .` reads the dependency (mutagen) from `pyproject.toml`, and the `-e` (editable) form means a later `git pull` takes effect without reinstalling.
 
 ```
-tar xzf tagutil-0.1.0.tar.gz
-cd tagutil-0.1.0
-./install.sh            # runtime only (mutagen)
-./install.sh --dev      # also installs pytest, to run the tests
-```
-
-`install.sh` creates a `.venv` in the unpacked directory (from the bundled wheels, or from PyPI if there are none) and writes a launcher, `bin/tagutil`. Run the tool with that launcher, optionally after adding `bin/` to your `PATH`:
-
-```
-bin/tagutil --help
-```
-
-To choose a particular interpreter: `PYTHON=/usr/bin/python3.12 ./install.sh`.
-
-### From a source checkout
-
-```
+git clone git@github.com:matt-melbourne/tagutil.git
+cd tagutil
 python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'     # or '.' for runtime only
-.venv/bin/python -m tagutil --help
+.venv/bin/pip install -e .            # or '.[dev]' to add pytest
+.venv/bin/tagutil --help
 ```
 
-### Building the archive
+To run `tagutil` without typing the path, link it onto your `PATH` (for example `ln -s "$PWD/.venv/bin/tagutil" ~/bin/tagutil`) or activate the venv with `source .venv/bin/activate`.
+
+If you only want mutagen and will run from inside the clone, `.venv/bin/pip install mutagen` followed by `.venv/bin/python -m tagutil --help` also works, but it does not enforce the minimum mutagen version or give you the `tagutil` command.
+
+To run the tests: `.venv/bin/pip install -e '.[dev]'` then `.venv/bin/python -m pytest -q`.
+
+### Using uv
+
+[uv](https://docs.astral.sh/uv/) reads the same `pyproject.toml`:
 
 ```
-./package.sh [OUTPUT_DIR]       # default: current directory
+git clone git@github.com:matt-melbourne/tagutil.git
+cd tagutil
+uv sync                      # creates .venv; add --extra dev for pytest
+uv run tagutil --help
 ```
 
-This needs network access (to `pip download` the wheels). Without it the archive is built with no wheels and a warning.
+Alternatively, `uv tool install -e .` puts `tagutil` on your `PATH` directly.
 
 ## Usage
 

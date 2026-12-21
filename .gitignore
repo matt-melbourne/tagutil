@@ -1,7 +1,4 @@
 
-# Packaging output
-tagutil-*.tar.gz
-
 # Environment and caches
 .venv/
 .pytest_cache/
@@ -11,6 +8,3 @@ __pycache__/
 
 # Run logs
 tagutil-*.log
-
-# Generated launcher (install.sh)
-bin/
